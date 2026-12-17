@@ -6,6 +6,7 @@
   let {
     view = $bindable(),
     status = $bindable(),
+    typing = $bindable(false),
     folderId = $bindable(),
     counts,
     folders,
@@ -15,6 +16,7 @@
   }: {
     view: 'library' | 'settings'
     status: Status | null
+    typing?: boolean
     folderId: number | null
     counts: Counts | null
     folders: Folder[]
@@ -24,14 +26,13 @@
   } = $props()
 
   const filters: (Status | null)[] = [null, 'missing', 'has-lyrics', 'embedded', 'error']
-  let typing = $state(false)
 
   // Show the folder's own name; the full path is in the tooltip.
   const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
   let newPath = $state('')
   let addError = $state<string | null>(null)
 
-  async function add() {
+  export async function add() {
     addError = null
     if (inDesktopApp) {
       const picked = await pickFolder()
@@ -88,7 +89,8 @@
   </ul>
   {#if typing}
     <form class="addform" onsubmit={(e) => { e.preventDefault(); submit(newPath) }}>
-      <input class="field" bind:value={newPath} placeholder="/path/to/music" aria-label="Folder path" />
+      <!-- svelte-ignore a11y_autofocus -->
+      <input class="field" bind:value={newPath} placeholder="/path/to/music" aria-label="Folder path" autofocus />
       <div class="row">
         <button class="btn" type="submit" disabled={!newPath.trim()}>Add folder</button>
         <button class="btn quiet" type="button" onclick={() => (typing = false)}>Cancel</button>

@@ -15,6 +15,7 @@
     hasFolders,
     onmore,
     onbatch,
+    onaddfolder,
   }: {
     items: Track[]
     total: number
@@ -27,6 +28,7 @@
     hasFolders: boolean
     onmore: () => void
     onbatch: (options: WriteOptions) => void
+    onaddfolder: () => void
   } = $props()
 
   let batchOpen = $state(false)
@@ -80,6 +82,7 @@
     <div class="empty">
       <p class="lead">Add a music folder to begin.</p>
       <p>audio2lrc reads the songs' tags, shows which ones have no lyrics, and saves a lyrics file next to each song.</p>
+      <button class="btn primary" onclick={onaddfolder}>Add music folder</button>
     </div>
   {:else if items.length === 0 && !loading}
     <div class="empty">
@@ -153,5 +156,6 @@
   .detail { font-size: var(--t-xs); color: var(--ink-faint); text-align: right; max-width: 15em; }
   .empty { padding: 40px 24px; max-width: 46ch; color: var(--ink-soft); font-size: var(--t-md); }
   .lead { font-size: var(--t-lg); color: var(--ink); font-weight: 600; margin: 0 0 8px; }
+  .empty .btn { margin-top: 10px; }
   .more { align-self: center; margin: 0 0 12px; }
 </style>

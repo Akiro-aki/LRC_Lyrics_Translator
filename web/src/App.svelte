@@ -20,6 +20,7 @@
   let loading = $state(false)
   let job = $state<Job | null>(null)
   let fatal = $state<string | null>(null)
+  let sidebar = $state<ReturnType<typeof Sidebar>>()
 
   const running = $derived(job !== null && (job.state === 'running' || job.state === 'queued'))
   const missingHere = $derived(
@@ -97,7 +98,7 @@
 
 <div class="app">
   <aside class="side">
-    <Sidebar bind:view bind:status bind:folderId {counts} {folders}
+    <Sidebar bind:this={sidebar} bind:view bind:status bind:folderId {counts} {folders}
       onaddfolder={addFolder} onremovefolder={removeFolder}
       onrescan={async () => follow(await api.scan(folderId))} />
   </aside>
@@ -116,7 +117,7 @@
         <div class="songs">
           <TrackList {items} {total} {status} {missingHere} {loading} busy={running}
             hasFolders={folders.length > 0} bind:query bind:selectedId
-            onmore={() => refresh(true)} onbatch={batch} />
+            onmore={() => refresh(true)} onbatch={batch} onaddfolder={() => sidebar?.add()} />
         </div>
         <div class="detail">
           {#if selectedId !== null}

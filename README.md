@@ -50,6 +50,7 @@ The resulting `.lrc` (works in any player that supports synced lyrics):
 - **Translation** — Google (free, no key), LibreTranslate, Gemini, or any OpenAI-compatible API
 - **Romanization** — romaji for Japanese, pinyin for Chinese
 - **Batch mode** — process a whole music library in one command (`--recursive`)
+- **Desktop app**: browse your music library, see which songs have no lyrics, compare versions from every source and pick one, add a translation, all in a window ([details](#desktop-app))
 - **Docker watcher for music servers**: watches a music folder and writes `.lrc` files next to new songs, for Navidrome 0.63+ and other players that read `.lrc` sidecars ([details](#docker-lyrics-for-a-music-server-navidrome))
 - **Interactive TUI** — `audio2lrc-tui` menu-driven prompts for choosing a file,
   folder, or an LRCLIB link plus all processing options
@@ -234,6 +235,44 @@ The link box validates the LRCLIB URL instead of offering autocomplete.
 **Theme:** set a default via `A2LRC_THEME`: `opencode` (default), `system`
 (adapts to terminal), `one-dark`, `tokyonight`, `catppuccin`, `nord`, `gruvbox`
 (also changeable mid-run from the theme picker).
+
+## Desktop app
+
+The desktop app shows your music folders as a library. It lists which songs
+have lyrics, which only have lyrics inside the audio file, and which have none.
+For any song you can:
+
+- **Find lyrics**: every source is asked at once, and you compare the versions
+  side by side (word by word, line by line or plain text, and how well each
+  matches the song) before saving one;
+- add a **translation** and **romaji / pinyin**, saved as an `.lrc` with extra
+  lines or as a `.ttml` with separate layers (Navidrome 0.63+);
+- **paste lyrics** you already have (LRC, Enhanced LRC or TTML).
+
+"Find lyrics for N songs" does the same for every song without lyrics, in
+the background. Lyrics files that audio2lrc did not write are never replaced
+unless you tick "Replace lyrics files I made myself". The app only shows
+lyrics; it does not play music.
+
+**Install:** download the installer for your system from the
+[releases page](https://github.com/Akiro-aki/LRC_Lyrics_Translator/releases):
+`.msi` or `-setup.exe` (Windows), `.dmg` (macOS), `.deb`, `.rpm` or `.AppImage`
+(Linux). Python is bundled; nothing else is needed. The installers are not
+code-signed yet. Windows SmartScreen may ask you to confirm ("More info", then
+"Run anyway"). On macOS, open the app the first time with right-click, then
+Open.
+
+**In a browser instead:** the same interface runs from the Python package.
+
+```bash
+pip install 'audio2lrc[server]'
+audio2lrc-server --open
+```
+
+It listens on `127.0.0.1` only and answers no other computer. Every request
+needs a random key that changes each time it starts. The library index is
+kept in your user data folder (`library.db`). Settings are saved to the
+same `config.toml` the command line reads.
 
 ## Docker: lyrics for a music server (Navidrome)
 
@@ -724,6 +763,20 @@ cd audio2lrc
 uv sync --extra dev
 uv run pytest           # full test suite
 ```
+
+Desktop app (needs Node.js with pnpm, Rust, and on Linux the
+[Tauri system packages](https://v2.tauri.app/start/prerequisites/)):
+
+```bash
+cd web && pnpm install && pnpm build && cd ..     # web UI, into the Python package
+uv run --extra server audio2lrc-server --open     # try it in a browser
+pnpm --dir desktop install
+pnpm --dir desktop sidecar                        # bundle the server (PyInstaller)
+pnpm --dir desktop tauri build                    # the app and its installers
+```
+
+For UI work, run the server with `A2LRC_TOKEN=dev audio2lrc-server --port 8765`
+and `VITE_A2LRC_TOKEN=dev pnpm dev` in `web/` for live reload.
 
 - Tests live in `tests/` and cover tag extraction (mp3/flac/m4a), LRC
   parsing/writing, resolution priority rules, LRCLIB caching, LRCLIB-link
