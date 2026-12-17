@@ -91,3 +91,17 @@ def test_word_timing_and_key_from_env(tmp_path):
 def test_invalid_provider_settings(tmp_path, env, var):
     with pytest.raises(SettingsError, match=var):
         _load(tmp_path, env=env)
+
+
+def test_save_config_round_trip(tmp_path):
+    from audio2lrc.settings import save_config
+
+    path = tmp_path / "sub" / "config.toml"
+    s = Settings(lyrics_provider="auto", providers=["kugou", "lrclib"], min_confidence=0.7,
+                 gemini_api_key='k"ey\\x', word_timing=True)
+    save_config(s, str(path))
+    text = path.read_text()
+    assert "translator_backend" not in text  # defaults are left out
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    loaded = Settings.load(config_path=str(path), env={})
+    assert loaded == s

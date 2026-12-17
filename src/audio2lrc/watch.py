@@ -42,6 +42,7 @@ from audio2lrc.core import (
     iter_audio_files,
     normalize_lang,
     process_file,
+    remove_stale_own_files,
 )
 from audio2lrc.lrc.ttml import read_own_header
 from audio2lrc.settings import APP_NAME, Settings, SettingsError, load_dotenv
@@ -222,16 +223,8 @@ class Watcher:
 
     def _remove_stale(self, audio: str, written: str) -> None:
         """Delete our own files in the other format, so players don't pick a stale one."""
-        for ext in (".lrc", ".ttml"):
-            path = _sidecar(audio, ext)
-            if path == written or not os.path.exists(path):
-                continue
-            if read_own_header(path) is not None:
-                try:
-                    os.remove(path)
-                    _log(f"removed old {path}")
-                except OSError as exc:
-                    _log(f"warning: could not remove {path}: {exc}")
+        for path in remove_stale_own_files(audio, written):
+            _log(f"removed old {path}")
 
     def _remembered(self, entry: dict | None, signature: list, audio: str, now: float) -> bool:
         if not entry or entry.get("sig") != signature:

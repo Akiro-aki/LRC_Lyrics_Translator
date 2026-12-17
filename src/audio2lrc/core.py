@@ -8,13 +8,13 @@ callback and the outcome is returned as a :class:`ProcessResult`.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Literal
 
 from mutagen import MutagenError
 
 from audio2lrc.audio.tags import read_track
-from audio2lrc.lrc.ttml import own_header, render_ttml
+from audio2lrc.lrc.ttml import own_header, read_own_header, render_ttml
 from audio2lrc.lrc.writer import render_lrc
 from audio2lrc.models import (
     LyricLine,
@@ -199,6 +199,26 @@ def iter_audio_files(root: str, recursive: bool = False) -> list[str]:
     return files
 
 
+def remove_stale_own_files(audio: str, keep: str | None) -> list[str]:
+    """Delete audio2lrc's own .lrc/.ttml for a song, except ``keep``.
+
+    After switching formats this makes sure a player never prefers an old
+    file.  Files without audio2lrc's header are never removed.
+    """
+    removed: list[str] = []
+    stem = os.path.splitext(audio)[0]
+    for ext in (".lrc", ".ttml"):
+        path = stem + ext
+        if path == keep or not os.path.exists(path) or read_own_header(path) is None:
+            continue
+        try:
+            os.remove(path)
+            removed.append(path)
+        except OSError:
+            continue
+    return removed
+
+
 def _skip_indices(lines: list[LyricLine]) -> set[int]:
     skip: set[int] = set()
     for i, line in enumerate(lines):
@@ -302,6 +322,81 @@ class _Emitter:
             self.handler(Event(level, message, self.path))
 
 
+def _resolve(
+    meta: TrackMetadata,
+    embedded,
+    options: ProcessOptions,
+    *,
+    exhaustive: bool = False,
+    provider: str | None = None,
+) -> ResolvedLyrics:
+    return resolve(
+        meta,
+        embedded,
+        prefer_embedded=options.prefer_embedded,
+        prefer_external=options.prefer_external,
+        provider=provider or options.effective_provider,
+        cache_dir=options.settings.cache_dir,
+        min_confidence=options.effective_min_confidence,
+        providers=build_providers(betterlyrics_api_key=options.settings.betterlyrics_api_key),
+        order=options.settings.providers,
+        timeout=options.settings.provider_timeout,
+        concurrency=options.settings.provider_concurrency,
+        exhaustive=exhaustive,
+    )
+
+
+@dataclass
+class LookupResult:
+    """Every verified lyrics result for one file, nothing written."""
+
+    input: str
+    meta: TrackMetadata | None = None
+    resolved: ResolvedLyrics | None = None
+    error: str | None = None
+
+
+def lookup_file(audio: str, options: ProcessOptions | None = None) -> LookupResult:
+    """Ask every enabled provider (no early stop) and return all alternatives.
+
+    The embedded lyrics, if any, are included as an alternative.  Used by the
+    desktop app's "choose another version" picker.
+    """
+    options = options or ProcessOptions()
+    result = LookupResult(input=audio)
+    try:
+        meta, embedded = read_track(audio)
+    except (OSError, ValueError, MutagenError) as exc:
+        result.error = f"{audio}: {exc}"
+        return result
+    result.meta = meta
+    lookup_options = replace(options, prefer_embedded=False, prefer_external=True)
+    try:
+        result.resolved = _resolve(meta, embedded, lookup_options, exhaustive=True, provider="auto")
+    except LyricsNotFoundError as exc:
+        result.error = str(exc)
+    return result
+
+
+def write_lyrics(
+    audio: str,
+    meta: TrackMetadata,
+    resolved: ResolvedLyrics,
+    options: ProcessOptions | None = None,
+    on_event: EventHandler | None = None,
+) -> ProcessResult:
+    """Translate (if asked) and write already-chosen lyrics for an audio file."""
+    options = options or ProcessOptions()
+    try:
+        options.validate()
+    except ValueError as exc:
+        return ProcessResult(ok=False, input=audio, error=str(exc), failure="read")
+    emit = _Emitter(on_event, audio)
+    result = ProcessResult(ok=False, input=audio, meta=meta)
+    return _finish(result, resolved, meta, options, emit,
+                   output_path(audio, options.out), error_prefix=f"{audio}: ")
+
+
 def process_file(
     audio: str,
     options: ProcessOptions | None = None,
@@ -335,19 +430,7 @@ def process_file(
         emit("info", f"embedded lyrics found ({kind}, from {embedded.note})")
 
     try:
-        resolved = resolve(
-            meta,
-            embedded,
-            prefer_embedded=options.prefer_embedded,
-            prefer_external=options.prefer_external,
-            provider=options.effective_provider,
-            cache_dir=options.settings.cache_dir,
-            min_confidence=options.effective_min_confidence,
-            providers=build_providers(betterlyrics_api_key=options.settings.betterlyrics_api_key),
-            order=options.settings.providers,
-            timeout=options.settings.provider_timeout,
-            concurrency=options.settings.provider_concurrency,
-        )
+        resolved = _resolve(meta, embedded, options)
     except LyricsNotFoundError as exc:
         return fail(f"{audio}: {exc}", "no-lyrics")
 
@@ -496,8 +579,6 @@ def process_batch(
     """Process several audio files; ``options.out`` is ignored."""
     options = options or ProcessOptions()
     if options.out:
-        from dataclasses import replace
-
         options = replace(options, out=None)
     batch = BatchResult()
     for path in files:
