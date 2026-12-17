@@ -52,7 +52,7 @@ def client(library, tmp_path):
     app = create_app(library, token=TOKEN, config_path=str(tmp_path / "config.toml"),
                      settings=Settings(cache_dir=str(tmp_path / "cache")), static_dir=None)
     with TestClient(app, base_url="http://127.0.0.1:8765") as c:
-        c.headers[ "x-audio2lrc-token"] = TOKEN
+        c.headers["x-audio2lrc-token"] = TOKEN
         yield c
 
 
@@ -203,6 +203,8 @@ def test_apply_ttml_replaces_our_lrc(client, music, monkeypatch):
     track = r.json()
     assert track["lyrics_file"].endswith(".ttml") and track["target_lang"] == "de"
     assert not (music / "B" / "04 Ours.lrc").exists()
+    lines = client.get(f"/api/tracks/{ours['id']}").json()["lines"]
+    assert [(l["time"], l["text"]) for l in lines] == [(1.0, "Word synced"), (1.0, "T:Word synced")]
 
 
 def test_user_lyrics_protected_unless_overwrite(client, music):

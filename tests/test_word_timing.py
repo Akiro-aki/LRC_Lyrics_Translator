@@ -3,7 +3,7 @@
 import pytest
 
 from audio2lrc.lrc.parser import parse_lrc
-from audio2lrc.lrc.ttml import TTMLError, parse_time, parse_ttml, ttml_to_lrc
+from audio2lrc.lrc.ttml import TTMLError, parse_time, parse_ttml, render_ttml, ttml_to_lrc
 from audio2lrc.lrc.writer import render_lrc
 from audio2lrc.models import LyricLine, TrackMetadata, Word, sync_level
 
@@ -173,3 +173,13 @@ def test_read_own_header_for_lrc(tmp_path):
     plain.write_text("[00:01.00]hand made\n")
     assert read_own_header(str(plain)) is None
     assert read_own_header(str(tmp_path / "missing.lrc")) is None
+def test_parse_ttml_layers_round_trip():
+    from audio2lrc.lrc.ttml import parse_ttml_layers
+
+    lines = [LyricLine(1.0, "夜に", None, 2.0), LyricLine(2.0, "駆ける", None, 3.0)]
+    doc = render_ttml(lines, translations=["At night", None], romanizations=["yoru ni", "kakeru"],
+                      source_lang="ja", target_lang="en")
+    got, roman, trans = parse_ttml_layers(doc)
+    assert [l.text for l in got] == ["夜に", "駆ける"]
+    assert roman == ["yoru ni", "kakeru"]
+    assert trans == ["At night", None]

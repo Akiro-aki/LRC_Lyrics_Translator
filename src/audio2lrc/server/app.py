@@ -254,7 +254,7 @@ def create_app(
         lines: list[dict[str, Any]] = []
         if track["lyrics_file"]:
             try:
-                lines = [_line(l) for l in read_lyrics_file(track["lyrics_file"])]
+                lines = [_line(l) for l in read_lyrics_file(track["lyrics_file"], layers=True)]
             except OSError:
                 lines = []
         return {**track, "lines": lines}
@@ -368,6 +368,14 @@ def create_app(
         meta = f'<meta name="audio2lrc-token" content="{token}">'
         return HTMLResponse(html.replace("<head>", f"<head>{meta}", 1),
                             headers={"Cache-Control": "no-store"})
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def favicon() -> Response:
+        path = os.path.join(static_dir, "favicon.svg") if static_dir else None
+        if not path or not os.path.exists(path):
+            raise HTTPException(404)
+        with open(path, "rb") as fh:
+            return Response(fh.read(), media_type="image/svg+xml")
 
     if static_dir and os.path.isdir(os.path.join(static_dir, "assets")):
         app.mount("/assets", StaticFiles(directory=os.path.join(static_dir, "assets")), name="assets")

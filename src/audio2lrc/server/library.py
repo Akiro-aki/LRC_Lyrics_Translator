@@ -20,7 +20,7 @@ from mutagen import MutagenError
 from audio2lrc.audio.tags import read_track
 from audio2lrc.core import iter_audio_files
 from audio2lrc.lrc.parser import parse_lrc
-from audio2lrc.lrc.ttml import TTMLError, parse_ttml, read_own_header
+from audio2lrc.lrc.ttml import TTMLError, parse_ttml, parse_ttml_layers, read_own_header
 from audio2lrc.models import LyricLine, sync_level
 
 LYRIC_EXTS = (".ttml", ".elrc", ".lrc")  # the order Navidrome prefers them in
@@ -78,16 +78,27 @@ def find_lyrics_file(audio: str) -> str | None:
     return None
 
 
-def read_lyrics_file(path: str) -> list[LyricLine]:
-    """Lines of a .lrc/.elrc/.ttml file (TTML: the main text only)."""
+def read_lyrics_file(path: str, *, layers: bool = False) -> list[LyricLine]:
+    """Lines of a .lrc/.elrc/.ttml file.
+
+    With ``layers``, a TTML file's romanization and translation follow each
+    line at the same time, the way a stacked .lrc shows them.
+    """
     with open(path, encoding="utf-8", errors="replace") as fh:
         text = fh.read(4 * 1024 * 1024)
-    if path.lower().endswith(".ttml"):
-        try:
+    if not path.lower().endswith(".ttml"):
+        return parse_lrc(text)
+    try:
+        if not layers:
             return parse_ttml(text)[0]
-        except TTMLError:
-            return []
-    return parse_lrc(text)
+        lines, roman, trans = parse_ttml_layers(text)
+    except TTMLError:
+        return []
+    out: list[LyricLine] = []
+    for line, r, t in zip(lines, roman, trans):
+        out.append(line)
+        out.extend(LyricLine(line.time, extra) for extra in (r, t) if extra)
+    return out
 
 
 def describe_lyrics_file(path: str) -> dict[str, Any]:
