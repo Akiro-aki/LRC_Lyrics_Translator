@@ -324,15 +324,15 @@ def test_gemini_retries_on_429(monkeypatch):
 
 
 def test_build_output_lines_skips_identical_translations(monkeypatch):
-    from audio2lrc.cli import _build_output_lines
+    from audio2lrc.core import build_output_lines
     from audio2lrc.models import LyricLine
 
     lines = [LyricLine(12.34, "same text"), LyricLine(25.0, "hello")]
     monkeypatch.setattr(
-        "audio2lrc.cli.translate_batched",
+        "audio2lrc.core.translate_batched",
         lambda *a, **k: (["same text", "hola"], "ja"),
     )
-    out, detected, note, romanized = _build_output_lines(
+    out, detected, note, romanized = build_output_lines(
         lines, translate=True, romanize=False,
         source_lang=None, target_lang="es",
     )

@@ -272,17 +272,15 @@ def run_pipeline(opts: TUIOptions, cache_dir: str | None = None) -> int:
 
     Returns a process exit code (0 = all ok).
     """
-    from audio2lrc.cli import (
-        _iter_audio_files,
-        _log,
-        _process_file,
-        _process_link,
-    )
+    from audio2lrc.cli import _log, _print_event
+    from audio2lrc.core import iter_audio_files, process_batch, process_file, process_link
 
-    cache_dir = cache_dir or os.environ.get("CACHE_DIR") or None
+    options = _opts_to_options(opts)
+    if cache_dir:
+        options.settings.cache_dir = cache_dir
 
     if opts.mode == "link":
-        return 0 if _process_link(opts.path, _opts_to_args(opts)) else 1
+        return 0 if process_link(opts.path, options, _print_event).ok else 1
 
     if not opts.path or not os.path.exists(opts.path):
         _log(f"path not found: {opts.path}")
@@ -291,34 +289,27 @@ def run_pipeline(opts: TUIOptions, cache_dir: str | None = None) -> int:
     if os.path.isdir(opts.path):
         if opts.out:
             _log("--- note: --out is ignored for directory batches")
-        files = _iter_audio_files(opts.path, opts.recursive)
+        files = iter_audio_files(opts.path, opts.recursive)
         if not files:
             _log(f"--- no audio files found in {opts.path}")
             return 1
         _log(f"--- batch: {len(files)} audio file(s) in {opts.path}")
-        ok = failed = 0
-        for f in files:
-            _log(f"--- {f}")
-            if _process_file(f, _opts_to_args(opts), cache_dir):
-                ok += 1
-            else:
-                failed += 1
-        _log(f"--- batch done: {ok} ok, {failed} failed")
-        return 0 if failed == 0 else 1
+        batch = process_batch(files, options, _print_event)
+        return 0 if batch.failed == 0 else 1
 
-    return 0 if _process_file(opts.path, _opts_to_args(opts), cache_dir) else 1
+    return 0 if process_file(opts.path, options, _print_event).ok else 1
 
 
-def _opts_to_args(opts: TUIOptions):
-    """Map TUIOptions to an argparse-like Namespace for reuse of the CLI."""
-    from types import SimpleNamespace
+def _opts_to_options(opts: TUIOptions, settings=None):
+    """Map TUIOptions to core ProcessOptions."""
+    from audio2lrc.core import ProcessOptions
+    from audio2lrc.settings import Settings
 
-    return SimpleNamespace(
-        provider=opts.provider or "lrclib",
-        min_confidence=None,
+    return ProcessOptions(
+        settings=settings or Settings.load(),
+        provider=opts.provider or None,
         prefer_embedded=opts.prefer_embedded,
         prefer_external=opts.prefer_external,
-        prefer_lrclib=False,
         translate=opts.translate,
         romanize=opts.romanize,
         source_lang=opts.source_lang,
@@ -326,22 +317,21 @@ def _opts_to_args(opts: TUIOptions):
         translator=opts.translator,
         api_key=opts.api_key,
         out=opts.out,
-        audio=opts.path,
     )
 
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the TUI."""
-    from audio2lrc.cli import _load_dotenv
+    from audio2lrc.settings import SettingsError, load_dotenv
 
-    _load_dotenv()
+    load_dotenv()
     try:
         opts = collect_options()
         return run_pipeline(opts)
     except KeyboardInterrupt:
         print("\n[audio2lrc] cancelled")
         return 130
-    except ValueError as exc:
+    except (ValueError, SettingsError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 

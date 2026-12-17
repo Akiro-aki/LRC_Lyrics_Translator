@@ -1,0 +1,428 @@
+"""Front-end independent processing API.
+
+The CLI, the TUI and the server all go through these functions.  Nothing here
+prints or reads argparse values: progress is reported through an ``on_event``
+callback and the outcome is returned as a :class:`ProcessResult`.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import Callable, Iterable, Literal
+
+from mutagen import MutagenError
+
+from audio2lrc.audio.tags import read_track
+from audio2lrc.lrc.writer import render_lrc
+from audio2lrc.models import (
+    LyricLine,
+    LyricsNotFoundError,
+    ResolvedLyrics,
+    TrackMetadata,
+    TranslationError,
+)
+from audio2lrc.resolve import resolve, resolve_from_url
+from audio2lrc.settings import Settings
+from audio2lrc.translate import (
+    GeminiTranslator,
+    GoogleTranslator,
+    LibreTranslateTranslator,
+    OpenAITranslator,
+    Translator,
+    translate_batched,
+)
+from audio2lrc.translate.romanize import romanize_lines
+
+AUDIO_EXTENSIONS = frozenset({
+    ".mp3", ".flac", ".m4a", ".mp4", ".ogg", ".oga", ".opus",
+    ".wav", ".aiff", ".aif", ".aac", ".wv", ".ape", ".mpc", ".spx",
+})
+
+# Matches at or above the acceptance threshold but below this get a warning.
+LOW_CONFIDENCE_WARNING = 0.75
+
+EventLevel = Literal["info", "note", "warning", "error"]
+
+
+@dataclass(frozen=True)
+class Event:
+    level: EventLevel
+    message: str
+    path: str | None = None  # the audio file or link the event is about
+
+
+EventHandler = Callable[[Event], None]
+
+
+@dataclass
+class ProcessOptions:
+    """What to do with one track.  ``None`` fields fall back to ``settings``."""
+
+    settings: Settings = field(default_factory=Settings)
+    provider: str | None = None
+    min_confidence: float | None = None
+    prefer_embedded: bool = False
+    prefer_external: bool = False
+    translate: bool = False
+    target_lang: str | None = None
+    source_lang: str | None = None
+    romanize: bool = False
+    translator: str | None = None
+    api_key: str | None = None
+    out: str | None = None  # output path; default is next to the audio file
+    write: bool = True  # False: build the .lrc text but do not write it
+
+    def validate(self) -> None:
+        if self.translate and not self.target_lang:
+            raise ValueError("a target language is required when translating")
+
+    @property
+    def effective_provider(self) -> str:
+        return (self.provider or self.settings.lyrics_provider).strip().lower()
+
+    @property
+    def effective_min_confidence(self) -> float | None:
+        if self.min_confidence is not None:
+            return self.min_confidence
+        return self.settings.min_confidence
+
+
+@dataclass
+class ProcessResult:
+    ok: bool
+    input: str  # audio path or link
+    meta: TrackMetadata | None = None
+    resolved: ResolvedLyrics | None = None
+    lines: list[LyricLine] = field(default_factory=list)  # output lines
+    lrc: str | None = None
+    out_path: str | None = None  # set once the file was written
+    detected_lang: str | None = None
+    error: str | None = None
+
+
+@dataclass
+class BatchResult:
+    results: list[ProcessResult] = field(default_factory=list)
+
+    @property
+    def ok(self) -> int:
+        return sum(1 for r in self.results if r.ok)
+
+    @property
+    def failed(self) -> int:
+        return len(self.results) - self.ok
+
+
+# -- helpers -----------------------------------------------------------------
+
+
+def normalize_lang(lang: str | None) -> str | None:
+    if not lang:
+        return None
+    return lang.strip().lower().split("-")[0].split("_")[0]
+
+
+def build_translator(
+    settings: Settings | None = None,
+    backend: str | None = None,
+    api_key: str | None = None,
+) -> Translator:
+    s = settings or Settings()
+    backend = (backend or s.translator_backend).strip().lower()
+    if backend == "libretranslate":
+        return LibreTranslateTranslator(
+            url=s.libretranslate_url, api_key=api_key or s.libretranslate_api_key
+        )
+    if backend == "openai":
+        return OpenAITranslator(
+            api_key=api_key or s.openai_api_key,
+            base_url=s.openai_base_url,
+            model=s.openai_model,
+        )
+    if backend == "gemini":
+        return GeminiTranslator(
+            api_key=api_key or s.gemini_api_key,
+            model=s.gemini_model,
+            tpm=s.gemini_tpm,
+            rpm=s.gemini_rpm,
+            base_url=s.gemini_base_url,
+        )
+    return GoogleTranslator()
+
+
+def output_path(audio: str, out: str | None = None) -> str:
+    if out:
+        return out
+    stem, _ = os.path.splitext(audio)
+    return f"{stem}.lrc"
+
+
+def link_output_path(meta: TrackMetadata, out: str | None = None) -> str:
+    if out:
+        return out
+    title = (meta.title or "lyrics").strip().replace("/", "_")
+    return f"{title}.lrc"
+
+
+def is_audio_file(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in AUDIO_EXTENSIONS
+
+
+def iter_audio_files(root: str, recursive: bool = False) -> list[str]:
+    files: list[str] = []
+    if recursive:
+        for dirpath, dirnames, names in os.walk(root):
+            dirnames.sort()
+            for name in sorted(names):
+                if is_audio_file(name):
+                    files.append(os.path.join(dirpath, name))
+    else:
+        for name in sorted(os.listdir(root)):
+            full = os.path.join(root, name)
+            if os.path.isfile(full) and is_audio_file(name):
+                files.append(full)
+    return files
+
+
+def _skip_indices(lines: list[LyricLine]) -> set[int]:
+    skip: set[int] = set()
+    for i, line in enumerate(lines):
+        if not line.text.strip() or (line.time is None and line.text.startswith("[")):
+            skip.add(i)
+    return skip
+
+
+def build_output_lines(
+    lines: list[LyricLine],
+    *,
+    translate: bool,
+    romanize: bool,
+    source_lang: str | None,
+    target_lang: str | None,
+    translator: Translator | None = None,
+) -> tuple[list[LyricLine], str | None, str | None, bool]:
+    """Apply translation/romanization, returning (lines, detected, note, romanized)."""
+    if not translate:
+        if romanize:
+            rom = romanize_lines([l.text for l in lines])
+            out: list[LyricLine] = []
+            for line, r in zip(lines, rom):
+                out.append(line)
+                if r != line.text:
+                    out.append(LyricLine(line.time, r))
+            return out, None, None, True
+        return lines, None, None, False
+
+    skip = _skip_indices(lines)
+    texts = [l.text for l in lines]
+    translated, detected = translate_batched(
+        translator or build_translator(), texts, source_lang, target_lang
+    )
+    detected = normalize_lang(detected)
+    target = normalize_lang(target_lang)
+
+    note: str | None = None
+    if detected and target and detected == target:
+        note = (
+            f"source and target language are the same ({detected}); "
+            "translation skipped, original lyrics kept"
+        )
+        translated = None
+
+    rom: list[str] | None = romanize_lines(texts) if romanize else None
+
+    out = []
+    romanized = False
+    for i, line in enumerate(lines):
+        out.append(line)
+        if rom is not None and rom[i] != line.text:
+            out.append(LyricLine(line.time, rom[i]))
+            romanized = True
+        if translated is not None and i not in skip and translated[i] != line.text:
+            out.append(LyricLine(line.time, translated[i]))
+    return out, detected, note, romanized
+
+
+# -- pipeline ----------------------------------------------------------------
+
+
+class _Emitter:
+    def __init__(self, handler: EventHandler | None, path: str):
+        self.handler = handler
+        self.path = path
+
+    def __call__(self, level: EventLevel, message: str) -> None:
+        if self.handler is not None:
+            self.handler(Event(level, message, self.path))
+
+
+def process_file(
+    audio: str,
+    options: ProcessOptions | None = None,
+    on_event: EventHandler | None = None,
+) -> ProcessResult:
+    """Read an audio file's tags, find lyrics, translate, and write the .lrc."""
+    options = options or ProcessOptions()
+    emit = _Emitter(on_event, audio)
+    result = ProcessResult(ok=False, input=audio)
+
+    def fail(message: str) -> ProcessResult:
+        result.error = message
+        emit("error", message)
+        return result
+
+    try:
+        options.validate()
+        meta, embedded = read_track(audio)
+    except (OSError, ValueError, MutagenError) as exc:
+        return fail(f"{audio}: {exc}")
+    result.meta = meta
+
+    if meta.filename_guess:
+        emit("info", f"low confidence: guessed artist/title from filename "
+                     f"({meta.artist} - {meta.title})")
+    emit("info", f"metadata: {meta.artist or '?'} - {meta.title or '?'}"
+                 + (f" ({meta.duration:.1f}s)" if meta.duration else ""))
+    if embedded:
+        kind = "synced" if embedded.synced else "unsynced"
+        emit("info", f"embedded lyrics found ({kind}, from {embedded.note})")
+
+    try:
+        resolved = resolve(
+            meta,
+            embedded,
+            prefer_embedded=options.prefer_embedded,
+            prefer_external=options.prefer_external,
+            provider=options.effective_provider,
+            cache_dir=options.settings.cache_dir,
+            min_confidence=options.effective_min_confidence,
+        )
+    except LyricsNotFoundError as exc:
+        return fail(f"{audio}: {exc}")
+
+    return _finish(result, resolved, meta, options, emit,
+                   output_path(audio, options.out), error_prefix=f"{audio}: ")
+
+
+def process_link(
+    url: str,
+    options: ProcessOptions | None = None,
+    on_event: EventHandler | None = None,
+) -> ProcessResult:
+    """Fetch lyrics from an LRCLIB song link, translate, and write the .lrc."""
+    options = options or ProcessOptions()
+    emit = _Emitter(on_event, url)
+    result = ProcessResult(ok=False, input=url)
+    try:
+        options.validate()
+        resolved, meta = resolve_from_url(url)
+    except (LyricsNotFoundError, ValueError) as exc:
+        result.error = str(exc)
+        emit("error", result.error)
+        return result
+    result.meta = meta
+    return _finish(result, resolved, meta, options, emit,
+                   link_output_path(meta, options.out), error_prefix="")
+
+
+def _finish(
+    result: ProcessResult,
+    resolved: ResolvedLyrics,
+    meta: TrackMetadata,
+    options: ProcessOptions,
+    emit: _Emitter,
+    out_path: str,
+    *,
+    error_prefix: str,
+) -> ProcessResult:
+    result.resolved = resolved
+    emit("info", f"source: {resolved.source} "
+                 f"({'synced' if not resolved.unsynced else 'unsynced'}, "
+                 f"{len(resolved.lines)} lines)")
+    for note in resolved.notes:
+        emit("note", note)
+    if resolved.matched:
+        confidence = resolved.confidence or 0.0
+        emit("info", f"matched: {resolved.matched}, confidence {confidence:.2f}")
+        if confidence < LOW_CONFIDENCE_WARNING:
+            emit("warning", "low-confidence match; check the lyrics, or raise "
+                            "--min-confidence to reject matches like this")
+
+    translated_from: str | None = None
+    target_lang: str | None = None
+    romanized = False
+    note: str | None = None
+    lines = resolved.lines
+
+    if options.translate or options.romanize:
+        translator = (
+            build_translator(options.settings, options.translator, options.api_key)
+            if options.translate else None
+        )
+        try:
+            lines, detected, note, romanized = build_output_lines(
+                resolved.lines,
+                translate=options.translate,
+                romanize=options.romanize,
+                source_lang=options.source_lang,
+                target_lang=options.target_lang,
+                translator=translator,
+            )
+        except TranslationError as exc:
+            result.error = f"{error_prefix}{exc}"
+            emit("error", result.error)
+            return result
+        result.detected_lang = detected
+        if options.translate:
+            translated_from = detected or options.source_lang or "unknown"
+            target_lang = normalize_lang(options.target_lang)
+            if note:
+                emit("note", note)
+
+    result.lines = lines
+    result.lrc = render_lrc(
+        meta,
+        lines,
+        source=resolved.source,
+        unsynced=resolved.unsynced,
+        translated_from=translated_from,
+        target_lang=target_lang,
+        romanized=romanized,
+        note=note,
+    )
+
+    if options.write:
+        try:
+            with open(out_path, "w", encoding="utf-8") as fh:
+                fh.write(result.lrc)
+        except OSError as exc:
+            result.error = f"cannot write {out_path}: {exc}"
+            emit("error", result.error)
+            return result
+        result.out_path = out_path
+        emit("info", f"wrote {out_path}")
+
+    result.ok = True
+    return result
+
+
+def process_batch(
+    files: Iterable[str],
+    options: ProcessOptions | None = None,
+    on_event: EventHandler | None = None,
+) -> BatchResult:
+    """Process several audio files; ``options.out`` is ignored."""
+    options = options or ProcessOptions()
+    if options.out:
+        from dataclasses import replace
+
+        options = replace(options, out=None)
+    batch = BatchResult()
+    for path in files:
+        if on_event is not None:
+            on_event(Event("info", f"--- {path}", path))
+        batch.results.append(process_file(path, options, on_event))
+    if on_event is not None:
+        on_event(Event("info", f"batch done: {batch.ok} ok, {batch.failed} failed"))
+    return batch
