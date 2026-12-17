@@ -1,0 +1,39 @@
+# audio2lrc next to Navidrome: audio2lrc watches the music folder and writes
+# a .lrc file next to every song that has none; Navidrome (0.63 or newer)
+# shows those lyrics after its next scan.
+#
+#   docker compose up -d
+#
+# Set user: to the owner of your music folder (`id -u`:`id -g`), because
+# audio2lrc writes the .lrc files into it.
+
+services:
+  audio2lrc:
+    image: ghcr.io/akiro-aki/audio2lrc:latest
+    # build: .            # or build the image from this repository
+    container_name: audio2lrc
+    user: "1000:1000"
+    restart: unless-stopped
+    environment:
+      # Which lyric sources to ask, best first (all free; see README).
+      LYRICS_PROVIDERS: lrclib,betterlyrics,netease,qqmusic,kugou
+      # WATCH_INTERVAL: "60"        # seconds between scans
+      # RETRY_AFTER_DAYS: "7"       # look again for songs that had no lyrics
+      # TARGET_LANG: en             # also translate (see README for backends)
+      # ROMANIZE: "true"            # add romaji/pinyin lines
+      # LRC_WORD_TIMING: "true"     # Enhanced LRC word timing (Navidrome 0.63+ reads it)
+      # BETTERLYRICS_API_KEY: ""    # lets Better Lyrics look up any song
+    volumes:
+      - /path/to/music:/music          # read-write: .lrc files are written here
+      - ./audio2lrc-config:/config     # cache, state, optional config.toml
+
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: navidrome
+    user: "1000:1000"
+    restart: unless-stopped
+    ports:
+      - "4533:4533"
+    volumes:
+      - /path/to/music:/music:ro
+      - ./navidrome-data:/data
