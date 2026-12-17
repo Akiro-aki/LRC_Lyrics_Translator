@@ -525,7 +525,8 @@ def check_lyrics(lines: list[LyricLine], duration: float | None) -> str | None:
 # -- candidate loop shared by search-based providers ---------------------------
 
 # fetch(candidate) -> (synced_text, plain_text, instrumental_flag)
-Fetcher = Callable[[Candidate], "tuple[str | None, str | None, bool]"]
+# (synced LRC text, plain text, instrumental) or the same plus a credit line.
+Fetcher = Callable[[Candidate], "tuple[str | None, str | None, bool] | tuple[str | None, str | None, bool, str | None]"]
 
 
 def select_lyrics(
@@ -549,7 +550,10 @@ def select_lyrics(
     for m in matches[:max_candidates]:
         c = m.candidate
         info = {"confidence": m.confidence, "matched": c.describe(), "id": c.id}
-        synced_text, plain_text, instrumental = fetch(c)
+        fetched = fetch(c)
+        synced_text, plain_text, instrumental = fetched[:3]
+        if len(fetched) > 3 and fetched[3]:
+            info["credit"] = fetched[3]
 
         for text, key in ((synced_text, "lrc"), (plain_text, "plain")):
             if not text or not text.strip():
@@ -585,7 +589,11 @@ def select_lyrics(
 
 def to_result(data: dict, meta: TrackMetadata) -> ProviderResult:
     """Turn a cached result dict back into a ProviderResult."""
-    info = {"confidence": data.get("confidence"), "matched": data.get("matched")}
+    info = {
+        "confidence": data.get("confidence"),
+        "matched": data.get("matched"),
+        "attribution": data.get("credit"),
+    }
     if data.get("instrumental"):
         return ProviderResult(instrumental=True, **info)
     if data.get("lrc"):

@@ -127,6 +127,8 @@ def _pick_provider() -> str:
             ("lrclib", "LRCLIB (lrclib.net)"),
             ("netease", "NetEase Cloud Music (music.163.com)"),
             ("qqmusic", "QQ Music (y.qq.com)"),
+            ("kugou", "KuGou Music (kugou.com)"),
+            ("betterlyrics", "Better Lyrics (word-by-word timing)"),
         ],
         ok_text="Next",
         style=_STYLE,

@@ -8,6 +8,7 @@ from typing import Any
 import requests
 
 from audio2lrc.models import LyricLine, LyricsNotFoundError, ProviderResult, TrackMetadata
+from audio2lrc.providers.http import USER_AGENT
 from audio2lrc.providers.cache import cache_path, cached_lookup, default_cache_dir
 from audio2lrc.providers.matching import (
     Candidate,
@@ -23,7 +24,7 @@ _TIMEOUT = 20
 
 
 def _request(url: str) -> Any:
-    resp = requests.get(url, timeout=_TIMEOUT, headers={"User-Agent": "audio2lrc/0.1"})
+    resp = requests.get(url, timeout=_TIMEOUT, headers={"User-Agent": USER_AGENT})
     if resp.status_code == 404:
         return None
     resp.raise_for_status()

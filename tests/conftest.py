@@ -139,3 +139,18 @@ SYNCED_LRC = """[00:01.00]First line
 [00:02.50]Second line
 [00:03.25]Third line
 """
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch, tmp_path):
+    """Tests never touch the network or the user's lyrics cache.
+
+    Any real HTTP request fails like an unreachable host; tests that need a
+    response stub the provider's own request helper.
+    """
+    import requests
+
+    def refuse(self, request, **kwargs):
+        raise requests.ConnectionError(f"network disabled in tests: {request.url}")
+
+    monkeypatch.setattr(requests.Session, "send", refuse)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))

@@ -22,6 +22,7 @@ from audio2lrc.models import (
     TrackMetadata,
     TranslationError,
 )
+from audio2lrc.providers.registry import build_providers
 from audio2lrc.resolve import resolve, resolve_from_url
 from audio2lrc.settings import Settings
 from audio2lrc.translate import (
@@ -72,6 +73,7 @@ class ProcessOptions:
     api_key: str | None = None
     out: str | None = None  # output path; default is next to the audio file
     write: bool = True  # False: build the .lrc text but do not write it
+    word_timing: bool | None = None  # Enhanced LRC word tags; None: settings
 
     def validate(self) -> None:
         if self.translate and not self.target_lang:
@@ -80,6 +82,12 @@ class ProcessOptions:
     @property
     def effective_provider(self) -> str:
         return (self.provider or self.settings.lyrics_provider).strip().lower()
+
+    @property
+    def effective_word_timing(self) -> bool:
+        if self.word_timing is not None:
+            return self.word_timing
+        return self.settings.word_timing
 
     @property
     def effective_min_confidence(self) -> float | None:
@@ -297,6 +305,10 @@ def process_file(
             provider=options.effective_provider,
             cache_dir=options.settings.cache_dir,
             min_confidence=options.effective_min_confidence,
+            providers=build_providers(betterlyrics_api_key=options.settings.betterlyrics_api_key),
+            order=options.settings.providers,
+            timeout=options.settings.provider_timeout,
+            concurrency=options.settings.provider_concurrency,
         )
     except LyricsNotFoundError as exc:
         return fail(f"{audio}: {exc}")
@@ -342,6 +354,15 @@ def _finish(
                  f"{len(resolved.lines)} lines)")
     for note in resolved.notes:
         emit("note", note)
+    if resolved.sync == "word":
+        emit("info", "word-by-word timing available"
+                     + ("" if options.effective_word_timing else
+                        " (use --word-timing to write it as Enhanced LRC)"))
+    if resolved.attribution:
+        emit("info", f"credit: {resolved.attribution}")
+    if resolved.alternatives:
+        emit("info", "also found: " + ", ".join(
+            f"{a.source} ({a.sync})" for a in resolved.alternatives))
     if resolved.matched:
         confidence = resolved.confidence or 0.0
         emit("info", f"matched: {resolved.matched}, confidence {confidence:.2f}")
@@ -390,6 +411,8 @@ def _finish(
         target_lang=target_lang,
         romanized=romanized,
         note=note,
+        attribution=resolved.attribution,
+        word_timing=options.effective_word_timing,
     )
 
     if options.write:

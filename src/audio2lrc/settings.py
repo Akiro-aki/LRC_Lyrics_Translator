@@ -17,6 +17,8 @@ from typing import Any, Literal
 from platformdirs import user_config_dir
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from audio2lrc.providers.registry import DEFAULT_ORDER, PROVIDER_KEYS
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:  # pragma: no cover - exercised on 3.10 only
@@ -30,6 +32,11 @@ TranslatorBackend = Literal["google", "libretranslate", "openai", "gemini"]
 # keep working unchanged.
 ENV_VARS: dict[str, str] = {
     "lyrics_provider": "LYRICS_PROVIDER",
+    "providers": "LYRICS_PROVIDERS",
+    "provider_timeout": "LYRICS_PROVIDER_TIMEOUT",
+    "provider_concurrency": "LYRICS_PROVIDER_CONCURRENCY",
+    "betterlyrics_api_key": "BETTERLYRICS_API_KEY",
+    "word_timing": "LRC_WORD_TIMING",
     "min_confidence": "LYRICS_MIN_CONFIDENCE",
     "cache_dir": "CACHE_DIR",
     "translator_backend": "TRANSLATOR_BACKEND",
@@ -55,9 +62,16 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True)
 
     # Lyrics lookup
-    lyrics_provider: str = "lrclib"
+    lyrics_provider: str = "lrclib"  # one provider key, or "auto"
+    providers: list[str] = Field(default_factory=lambda: list(DEFAULT_ORDER))  # "auto" order
+    provider_timeout: float = Field(default=20.0, gt=0)
+    provider_concurrency: int = Field(default=3, ge=1, le=16)
+    betterlyrics_api_key: str | None = None
     min_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     cache_dir: str | None = None
+
+    # Output
+    word_timing: bool = False  # write Enhanced LRC word tags when available
 
     # Translation
     translator_backend: TranslatorBackend = "google"
@@ -86,6 +100,34 @@ class Settings(BaseModel):
         # An empty env var (``OPENAI_API_KEY=``) means "not set".
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("providers", mode="before")
+    @classmethod
+    def _split_providers(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            value = [p for p in value.replace(" ", ",").split(",") if p]
+        if isinstance(value, (list, tuple)):
+            return [str(p).strip().lower() for p in value]
+        return value
+
+    @field_validator("providers")
+    @classmethod
+    def _known_providers(cls, value: list[str]) -> list[str]:
+        unknown = [p for p in value if p not in PROVIDER_KEYS]
+        if unknown:
+            raise ValueError(
+                f"unknown provider {unknown[0]!r} (known: {', '.join(PROVIDER_KEYS)})"
+            )
+        if not value:
+            raise ValueError("at least one provider is needed")
+        return list(dict.fromkeys(value))  # drop repeats, keep order
+
+    @field_validator("lyrics_provider")
+    @classmethod
+    def _known_provider(cls, value: str) -> str:
+        if value != "auto" and value not in PROVIDER_KEYS:
+            raise ValueError(f"unknown provider {value!r} (known: auto, {', '.join(PROVIDER_KEYS)})")
         return value
 
     @field_validator("cache_dir")

@@ -64,3 +64,30 @@ def test_broken_config_file(tmp_path):
 def test_missing_config_file_is_empty(tmp_path):
     s = Settings.load(config_path=str(tmp_path / "nope.toml"), env={})
     assert s.lyrics_provider == "lrclib"
+
+
+def test_provider_order_from_env(tmp_path):
+    s = _load(tmp_path, env={"LYRICS_PROVIDERS": "KuGou, betterlyrics,kugou lrclib"})
+    assert s.providers == ["kugou", "betterlyrics", "lrclib"]  # repeats dropped
+
+
+def test_provider_defaults_include_new_sources(tmp_path):
+    s = _load(tmp_path)
+    assert s.providers == ["lrclib", "betterlyrics", "netease", "qqmusic", "kugou"]
+    assert (s.provider_timeout, s.provider_concurrency, s.word_timing) == (20.0, 3, False)
+
+
+def test_word_timing_and_key_from_env(tmp_path):
+    s = _load(tmp_path, env={"LRC_WORD_TIMING": "true", "BETTERLYRICS_API_KEY": "k"})
+    assert s.word_timing is True and s.betterlyrics_api_key == "k"
+
+
+@pytest.mark.parametrize("env,var", [
+    ({"LYRICS_PROVIDERS": "lrclib,megalobiz"}, "LYRICS_PROVIDERS"),
+    ({"LYRICS_PROVIDER": "nope"}, "LYRICS_PROVIDER"),
+    ({"LYRICS_PROVIDER_CONCURRENCY": "0"}, "LYRICS_PROVIDER_CONCURRENCY"),
+    ({"LYRICS_PROVIDER_TIMEOUT": "-1"}, "LYRICS_PROVIDER_TIMEOUT"),
+])
+def test_invalid_provider_settings(tmp_path, env, var):
+    with pytest.raises(SettingsError, match=var):
+        _load(tmp_path, env=env)

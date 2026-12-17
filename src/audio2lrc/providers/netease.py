@@ -10,6 +10,7 @@ import requests
 
 from audio2lrc.lrc.parser import looks_synced
 from audio2lrc.models import LyricsNotFoundError, ProviderResult, TrackMetadata
+from audio2lrc.providers.http import USER_AGENT
 from audio2lrc.providers.cache import cache_path, cached_lookup, default_cache_dir
 from audio2lrc.providers.matching import (
     Candidate,
@@ -23,7 +24,7 @@ API_BASE = os.environ.get("NETEASE_URL", "https://music.163.com")
 _TIMEOUT = 20
 
 _HEADERS = {
-    "User-Agent": "audio2lrc/0.1",
+    "User-Agent": USER_AGENT,
     "Referer": "https://music.163.com/",
 }
 

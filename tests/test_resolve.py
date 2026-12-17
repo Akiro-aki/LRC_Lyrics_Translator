@@ -231,10 +231,11 @@ def test_auto_prefers_synced_netease_over_plain_lrclib(fake_lrclib, fake_netease
 
 
 def test_auto_stops_after_strong_synced_match(fake_lrclib, fake_netease, fake_qqmusic):
+    """One at a time: a strong line-synced hit skips every line-only provider after it."""
     _, cache_dir = fake_lrclib(synced=SYNCED)
     netease_hits, _ = fake_netease()
     qq_hits = fake_qqmusic()
-    result = resolve(META, None, provider="auto", cache_dir=cache_dir)
+    result = resolve(META, None, provider="auto", cache_dir=cache_dir, concurrency=1)
     assert result.source == "lrclib.net"
     assert netease_hits == [] and qq_hits == []
 

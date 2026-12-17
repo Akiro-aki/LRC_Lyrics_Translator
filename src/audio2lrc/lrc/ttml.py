@@ -1,0 +1,143 @@
+"""Parse Apple-style TTML lyrics into LyricLine lists.
+
+Each ``<p>`` is a line with ``begin``/``end`` times.  With word timing
+(``itunes:timing="Word"``) every ``<span begin end>`` inside it is a word or
+a syllable: whitespace between spans separates words, adjacent spans are
+syllables of one word.  Background vocals (``ttm:role="x-bg"``) are kept in
+parentheses.  Line-timed documents have plain text in each ``<p>``.
+"""
+
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+
+from audio2lrc.lrc.writer import render_line
+from audio2lrc.models import LyricLine, Word
+
+_TTM = "http://www.w3.org/ns/ttml#metadata"
+_CLOCK_RE = re.compile(r"^(?:(\d+):)?(?:(\d+):)?(\d+(?:\.\d+)?)$")
+_OFFSET_RE = re.compile(r"^(\d+(?:\.\d+)?)(h|m|s|ms)$")
+_OFFSET_UNIT = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+
+
+class TTMLError(ValueError):
+    """The document is not TTML we can read."""
+
+
+def parse_time(value: str | None) -> float | None:
+    """TTML time expression to seconds: ``12.5``, ``1:02.5``, ``0:01:02.5``, ``12.5s``, ``500ms``."""
+    if not value:
+        return None
+    value = value.strip()
+    m = _OFFSET_RE.match(value)
+    if m:
+        return float(m.group(1)) * _OFFSET_UNIT[m.group(2)]
+    m = _CLOCK_RE.match(value)
+    if not m:
+        return None
+    a, b, secs = m.groups()
+    parts = [int(x) for x in (a, b) if x is not None]
+    total = float(secs)
+    for i, part in enumerate(reversed(parts)):
+        total += part * (60 ** (i + 1))
+    return total
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _is_background(el: ET.Element) -> bool:
+    return el.get(f"{{{_TTM}}}role") == "x-bg"
+
+
+def _collect_words(el: ET.Element, words: list[Word], fallback: float) -> None:
+    """Append the timed spans under ``el`` to ``words`` (spaces kept on the previous word)."""
+
+    def add_text(text: str | None, time: float | None) -> None:
+        if not text:
+            return
+        if time is not None and text.strip():
+            words.append(Word(time, text))
+        elif words:
+            words[-1] = Word(words[-1].time, words[-1].text + text)
+
+    add_text(el.text if el.text and el.text.strip() else None, fallback)
+    if el.text and not el.text.strip() and words:
+        add_text(" ", None)
+    for child in el:
+        if _local(child.tag) != "span":
+            continue
+        if _is_background(child):
+            start = len(words)
+            if words and not words[-1].text.endswith(" "):
+                add_text(" ", None)
+            _collect_words(child, words, parse_time(child.get("begin")) or fallback)
+            if len(words) > start:
+                words[start] = Word(words[start].time, "(" + words[start].text.lstrip())
+                words[-1] = Word(words[-1].time, words[-1].text.rstrip() + ")")
+        elif len(child):
+            _collect_words(child, words, parse_time(child.get("begin")) or fallback)
+        else:
+            add_text(child.text, parse_time(child.get("begin")) or fallback)
+        tail = child.tail or ""
+        if tail:
+            if tail.strip():
+                add_text(tail, None)
+            elif words and not words[-1].text.endswith(" "):
+                add_text(" ", None)
+
+
+def parse_ttml(text: str) -> tuple[list[LyricLine], float | None]:
+    """Return (lines, document duration in seconds)."""
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        raise TTMLError("TTML with a DOCTYPE or entities is not accepted")
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise TTMLError(f"invalid TTML: {exc}") from None
+    if _local(root.tag) != "tt":
+        raise TTMLError("not a TTML document")
+
+    duration: float | None = None
+    lines: list[LyricLine] = []
+    for el in root.iter():
+        tag = _local(el.tag)
+        if tag == "body":
+            duration = parse_time(el.get("dur"))
+        if tag != "p":
+            continue
+        begin = parse_time(el.get("begin"))
+        end = parse_time(el.get("end"))
+        has_spans = any(_local(c.tag) == "span" for c in el)
+        if not has_spans:
+            content = "".join(el.itertext()).strip()
+            if content:
+                lines.append(LyricLine(begin, content, None, end))
+            continue
+        words: list[Word] = []
+        _collect_words(el, words, begin or 0.0)
+        if not words:
+            continue
+        words[-1] = Word(words[-1].time, words[-1].text.rstrip())
+        content = "".join(w.text for w in words).strip()
+        line_time = begin if begin is not None else words[0].time
+        lines.append(LyricLine(line_time, content, words, end))
+
+    if duration is None:
+        ends = [l.end for l in lines if l.end is not None]
+        duration = max(ends) if ends else None
+    return lines, duration
+
+
+def ttml_to_lrc(text: str) -> tuple[str, float | None]:
+    """TTML to LRC text (Enhanced LRC when the TTML has word timing)."""
+    lines, duration = parse_ttml(text)
+    out = []
+    for line in lines:
+        if line.time is None:
+            out.append(line.text)
+        else:
+            out.append(render_line(line, word_timing=True))
+    return "\n".join(out) + ("\n" if out else ""), duration
