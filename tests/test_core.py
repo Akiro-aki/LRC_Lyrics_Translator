@@ -135,3 +135,56 @@ def test_word_timing_output_and_credit(mp3_path, monkeypatch):
     from_settings = process_file(
         str(mp3_path), ProcessOptions(settings=Settings(word_timing=True), write=False))
     assert from_settings.lrc == enhanced.lrc
+
+
+def test_ttml_output_with_translation_layer(mp3_path, monkeypatch):
+    tag_mp3(mp3_path, synced_text=SYNCED_LRC)
+    monkeypatch.setattr("audio2lrc.core.translate_batched",
+                        lambda tr, texts, src, tgt: ([f"T:{t}" for t in texts], "en"))
+    r = process_file(str(mp3_path), ProcessOptions(translate=True, target_lang="de",
+                                                   output_format="ttml"))
+    assert r.ok and r.format == "ttml"
+    assert r.out_path == str(mp3_path.with_suffix(".ttml"))
+    text = mp3_path.with_suffix(".ttml").read_text()
+    assert '<translation type="replacement" xml:lang="de"><text for="L1">T:First line</text>' in text
+    assert "target-lang=de" in text and 'xml:lang="en"' in text
+    assert not mp3_path.with_suffix(".lrc").exists()
+
+
+def test_translation_failure_is_reported_as_such(mp3_path, monkeypatch):
+    from audio2lrc.models import TranslationError
+
+    tag_mp3(mp3_path, synced_text=SYNCED_LRC)
+
+    def boom(*a, **k):
+        raise TranslationError("429 Too Many Requests")
+
+    monkeypatch.setattr("audio2lrc.core.translate_batched", boom)
+    r = process_file(str(mp3_path), ProcessOptions(translate=True, target_lang="de"))
+    assert not r.ok and r.failure == "translation"
+    assert not mp3_path.with_suffix(".lrc").exists()
+
+
+def test_ttml_falls_back_to_lrc_for_unsynced(mp3_path):
+    tag_mp3(mp3_path, plain_text="just\nplain words")
+    events, on_event = _collect()
+    r = process_file(str(mp3_path), ProcessOptions(romanize=True, output_format="ttml"), on_event)
+    assert r.ok and r.format == "lrc" and r.out_path.endswith(".lrc")
+    assert any("TTML needs synced lyrics" in e.message for e in events)
+
+
+def test_failure_kinds(tmp_path, mp3_path):
+    bad = tmp_path / "broken.mp3"
+    bad.write_bytes(b"x")
+    assert process_file(str(bad)).failure == "read"
+    tag_mp3(mp3_path, title="Song", artist="Artist")
+    r = process_file(str(mp3_path), ProcessOptions(settings=Settings(cache_dir=str(tmp_path / "c")),
+                                                   write=False))
+    assert r.failure == "no-lyrics"
+
+
+def test_explicit_out_path_kept_for_ttml(mp3_path, tmp_path):
+    tag_mp3(mp3_path, synced_text=SYNCED_LRC)
+    out = tmp_path / "custom.lyrics"
+    r = process_file(str(mp3_path), ProcessOptions(romanize=True, output_format="ttml", out=str(out)))
+    assert r.ok and r.out_path == str(out) and out.read_text().startswith("<?xml")
