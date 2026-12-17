@@ -91,6 +91,34 @@ def _collect_words(el: ET.Element, words: list[Word], fallback: float) -> None:
 
 def parse_ttml(text: str) -> tuple[list[LyricLine], float | None]:
     """Return (lines, document duration in seconds)."""
+    lines, _keys, duration, _root = _parse(text)
+    return lines, duration
+
+
+def parse_ttml_layers(text: str) -> tuple[list[LyricLine], list[str | None], list[str | None]]:
+    """Lines plus each line's romanization and translation (None where absent).
+
+    Reads the ``<transliteration>`` / ``<translation>`` entries that are keyed
+    to the lines with ``itunes:key``, as audio2lrc and Apple Music write them.
+    """
+    lines, keys, _duration, root = _parse(text)
+    layers: dict[str, dict[str, str]] = {"translation": {}, "transliteration": {}}
+    for el in root.iter():
+        kind = _local(el.tag)
+        if kind not in layers:
+            continue
+        for item in el.iter():
+            key = item.get("for")
+            if _local(item.tag) == "text" and key:
+                content = "".join(item.itertext()).strip()
+                if content:
+                    layers[kind].setdefault(key, content)
+    roman = [layers["transliteration"].get(k) if k else None for k in keys]
+    trans = [layers["translation"].get(k) if k else None for k in keys]
+    return lines, roman, trans
+
+
+def _parse(text: str) -> tuple[list[LyricLine], list[str | None], float | None, ET.Element]:
     if "<!DOCTYPE" in text or "<!ENTITY" in text:
         raise TTMLError("TTML with a DOCTYPE or entities is not accepted")
     try:
@@ -102,6 +130,8 @@ def parse_ttml(text: str) -> tuple[list[LyricLine], float | None]:
 
     duration: float | None = None
     lines: list[LyricLine] = []
+    keys: list[str | None] = []
+    key_attr = "{http://music.apple.com/lyric-ttml-internal}key"
     for el in root.iter():
         tag = _local(el.tag)
         if tag == "body":
@@ -115,6 +145,7 @@ def parse_ttml(text: str) -> tuple[list[LyricLine], float | None]:
             content = "".join(el.itertext()).strip()
             if content:
                 lines.append(LyricLine(begin, content, None, end))
+                keys.append(el.get(key_attr))
             continue
         words: list[Word] = []
         _collect_words(el, words, begin or 0.0)
@@ -124,11 +155,12 @@ def parse_ttml(text: str) -> tuple[list[LyricLine], float | None]:
         content = "".join(w.text for w in words).strip()
         line_time = begin if begin is not None else words[0].time
         lines.append(LyricLine(line_time, content, words, end))
+        keys.append(el.get(key_attr))
 
     if duration is None:
         ends = [l.end for l in lines if l.end is not None]
         duration = max(ends) if ends else None
-    return lines, duration
+    return lines, keys, duration, root
 
 
 def ttml_to_lrc(text: str) -> tuple[str, float | None]:

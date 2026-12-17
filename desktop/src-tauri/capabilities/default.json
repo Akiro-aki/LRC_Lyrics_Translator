@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The start-up page gets nothing; the library UI gets its permissions at run time, scoped to the local server's exact address (see main.rs).",
+  "windows": ["main"],
+  "permissions": []
+}

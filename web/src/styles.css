@@ -1,0 +1,123 @@
+@import '@fontsource-variable/recursive/full.css';
+@import '@fontsource-variable/literata/index.css';
+
+/* Tokens -------------------------------------------------------------------
+   Paper and ink are cool and quiet; magenta ("cue") is reserved for timing
+   marks and the single primary action on a screen. */
+:root {
+  --paper: #e6eae3;
+  --paper-raised: #f1f3ef;
+  --paper-sunk: #dce1d9;
+  --ink: #1e2b2f;
+  --ink-soft: #4e5d60;
+  --ink-faint: #7d8a8b;
+  --rule: #c9d0c7;
+  --cue: #b3346b;
+  --cue-soft: #f3dbe5;
+  --signal: #2d6a88;
+  --signal-soft: #d5e4ec;
+  --ok: #3c7a57;
+  --embedded: #5a6e84;
+  --warn: #a8661b;
+
+  --ui: 'Recursive Variable', system-ui, sans-serif;
+  --lyric: 'Literata Variable', 'Noto Serif CJK JP', 'Noto Serif CJK SC', 'Source Han Serif', Georgia, serif;
+
+  /* Type scale: 1.2 minor third from 14px */
+  --t-xs: 0.75rem;
+  --t-sm: 0.8125rem;
+  --t-md: 0.875rem;
+  --t-lg: 1.05rem;
+  --t-xl: 1.26rem;
+  --t-2xl: 1.8rem;
+
+  --radius-control: 6px;
+  --gap: 12px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #172124;
+    --paper-raised: #1d2a2e;
+    --paper-sunk: #121a1c;
+    --ink: #dce4e0;
+    --ink-soft: #a3b1ae;
+    --ink-faint: #6f7f7d;
+    --rule: #2c3a3e;
+    --cue: #e2689c;
+    --cue-soft: #3d2230;
+    --signal: #6fb0d2;
+    --signal-soft: #1f3743;
+    --ok: #6cbf8e;
+    --embedded: #92a6bd;
+    --warn: #e0a35a;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 16px;
+  font-variation-settings: 'MONO' 0, 'CASL' 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app { height: 100%; }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+/* Controls */
+.btn {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: var(--paper-raised);
+  border-radius: var(--radius-control);
+  padding: 6px 12px;
+  font-size: var(--t-md);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--ink-faint); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.primary {
+  background: var(--cue);
+  border-color: var(--cue);
+  color: #fff;
+}
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); border-color: var(--cue); }
+.btn.quiet { background: transparent; border-color: transparent; color: var(--ink-soft); }
+.btn.quiet:hover:not(:disabled) { color: var(--ink); border-color: var(--rule); }
+
+.field {
+  border: 1px solid var(--rule);
+  background: var(--paper-raised);
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+  font-size: var(--t-md);
+  min-width: 0;
+}
+.field::placeholder { color: var(--ink-faint); }
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.mono { font-variation-settings: 'MONO' 1, 'CASL' 0; font-feature-settings: 'tnum'; }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

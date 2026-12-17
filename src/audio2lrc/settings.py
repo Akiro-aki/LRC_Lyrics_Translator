@@ -198,3 +198,38 @@ def _describe(exc: ValidationError) -> str:
         name = f"{field} ({source})" if source else field
         parts.append(f"invalid setting {name}: {err['msg']}")
     return "; ".join(parts)
+
+
+def _toml_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    text = str(value)
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return f'"{escaped}"'
+
+
+def save_config(settings: Settings, path: str | None = None) -> str:
+    """Write the settings that differ from the defaults to a TOML config file.
+
+    The file is written atomically and readable only by its owner, because
+    it can hold API keys.  Returns the path written.
+    """
+    path = path or os.environ.get("A2LRC_CONFIG") or default_config_path()
+    defaults = Settings()
+    lines = ["# audio2lrc settings (written by the app; safe to edit)"]
+    for name in Settings.model_fields:
+        value = getattr(settings, name)
+        if value is None or value == getattr(defaults, name):
+            continue
+        lines.append(f"{name} = {_toml_value(value)}")
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    os.replace(tmp, path)
+    return path
