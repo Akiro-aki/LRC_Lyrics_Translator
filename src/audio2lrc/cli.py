@@ -51,6 +51,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-confidence", type=_confidence, metavar="0-1",
                    help="reject external matches below this confidence "
                         "(default: LYRICS_MIN_CONFIDENCE env or 0.6)")
+    p.add_argument("--format", choices=["lrc", "ttml"], default="lrc",
+                   help="output format: lrc (default; translations stacked under each line) "
+                        "or ttml (translation/romanization as separate layers, read by "
+                        "Navidrome 0.63+); ttml needs synced lyrics")
     p.add_argument("--word-timing", action="store_true", default=None,
                    help="write word-by-word timing as Enhanced LRC (<mm:ss.xx> tags) when "
                         "the source has it (default: LRC_WORD_TIMING env or off; players "
@@ -104,6 +108,7 @@ def _options_from_args(args: argparse.Namespace, settings: Settings) -> ProcessO
         api_key=args.api_key,
         out=args.out,
         word_timing=getattr(args, "word_timing", None),
+        output_format=getattr(args, "format", "lrc") or "lrc",
     )
 
 

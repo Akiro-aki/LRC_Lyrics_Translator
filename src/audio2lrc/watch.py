@@ -11,6 +11,11 @@ changed for ``--settle`` seconds, so files still being copied are left
 alone.  Results are remembered in a state file: songs that got lyrics are
 not looked at again until they change, and songs without lyrics are retried
 after ``--retry-days``.
+
+Files audio2lrc wrote itself (recognised by their header) are redone when
+the translation settings change; anyone else's lyrics files are never
+touched unless ``--overwrite`` is given.  Pointing the command at a single
+song instead of a directory processes just that song, right away.
 """
 
 from __future__ import annotations
@@ -30,7 +35,15 @@ from platformdirs import user_state_dir
 
 from audio2lrc import __version__
 from audio2lrc.audio.tags import read_track
-from audio2lrc.core import Event, ProcessOptions, iter_audio_files, process_file
+from audio2lrc.core import (
+    Event,
+    ProcessOptions,
+    is_audio_file,
+    iter_audio_files,
+    normalize_lang,
+    process_file,
+)
+from audio2lrc.lrc.ttml import read_own_header
 from audio2lrc.settings import APP_NAME, Settings, SettingsError, load_dotenv
 
 LYRIC_SIDECARS = (".lrc", ".elrc", ".ttml")
@@ -48,11 +61,16 @@ def has_lyrics_file(audio: str) -> bool:
     return any(os.path.exists(stem + ext) for ext in LYRIC_SIDECARS)
 
 
+def _sidecar(audio: str, ext: str) -> str:
+    return os.path.splitext(audio)[0] + ext
+
+
 @dataclass
 class WatchOptions:
     root: str
     interval: float = 60.0  # seconds between scans; 0 = scan once
     retry_after: float = 7 * 24 * 3600.0  # seconds before retrying a song without lyrics
+    translation_retry: float = 3600.0  # seconds before retrying a failed translation
     settle: float = 30.0  # a file must be unchanged this long before it is read
     delay: float = 0.5  # pause between songs, to go easy on the free lyrics APIs
     overwrite: bool = False  # replace existing .lrc files
@@ -66,12 +84,16 @@ class ScanStats:
     seen: int = 0
     written: int = 0
     no_lyrics: int = 0
+    translation_failed: int = 0
     skipped: int = 0  # already has lyrics, embedded lyrics, or waiting to settle
     remembered: int = 0  # unchanged since an earlier scan
 
     def summary(self) -> str:
-        return (f"scan done: {self.seen} songs, {self.written} new .lrc, "
-                f"{self.no_lyrics} without lyrics, {self.remembered + self.skipped} unchanged/skipped")
+        text = (f"scan done: {self.seen} songs, {self.written} lyrics files written, "
+                f"{self.no_lyrics} without lyrics")
+        if self.translation_failed:
+            text += f", {self.translation_failed} translation failed"
+        return text + f", {self.remembered + self.skipped} unchanged/skipped"
 
 
 @dataclass
@@ -112,10 +134,20 @@ class State:
         except OSError as exc:
             _log(f"warning: could not save state to {self.path}: {exc}")
 
-    def record(self, audio: str, signature: list, status: str, detail: str | None = None) -> None:
-        entry = {"sig": signature, "status": status, "at": time.time()}
+    def record(
+        self,
+        audio: str,
+        signature: list,
+        status: str,
+        detail: str | None = None,
+        profile: str | None = None,
+        at: float | None = None,
+    ) -> None:
+        entry: dict = {"sig": signature, "status": status, "at": time.time() if at is None else at}
         if detail:
             entry["detail"] = detail
+        if profile:
+            entry["profile"] = profile
         self.entries[audio] = entry
         self.dirty += 1
 
@@ -140,21 +172,99 @@ class Watcher:
         self.state = State.load(options.state_path)
         self.stop = threading.Event()
 
-    # -- one song ------------------------------------------------------------
+    # -- what a song needs --------------------------------------------------
 
-    def _needs_lyrics(self, audio: str) -> tuple[bool, str | None]:
-        """Whether to look up lyrics; the reason when not."""
-        if has_lyrics_file(audio) and not self.options.overwrite:
-            return False, "has a lyrics file"
-        translating = self.process.translate or self.process.romanize
-        if not translating and not self.process.prefer_external:
+    @property
+    def translating(self) -> bool:
+        return self.process.translate or self.process.romanize
+
+    @property
+    def target_ext(self) -> str:
+        return "." + self.process.output_format
+
+    @property
+    def profile(self) -> str:
+        """The settings a written file reflects; a change means "redo our files"."""
+        target = normalize_lang(self.process.target_lang) if self.process.translate else None
+        return (f"{self.process.output_format}|{target or '-'}|"
+                f"{'romanize' if self.process.romanize else '-'}")
+
+    def _header_matches(self, header: dict[str, str]) -> bool:
+        target = normalize_lang(self.process.target_lang) if self.process.translate else None
+        return (header.get("target-lang", "-") == (target or "-")
+                and header.get("romanized") == ("true" if self.process.romanize else "false"))
+
+    def _inspect(self, audio: str) -> tuple[str, str | None]:
+        """What to do with a song: process, user (their own lyrics file),
+        current (our file is up to date) or embedded (synced lyrics in tags)."""
+        current = False
+        for ext in LYRIC_SIDECARS:
+            path = _sidecar(audio, ext)
+            if not os.path.exists(path):
+                continue
+            header = read_own_header(path) if ext in (".lrc", ".ttml") else None
+            if header is None:
+                if not self.options.overwrite:
+                    return "user", "has a lyrics file not written by audio2lrc"
+                continue
+            if ext == self.target_ext and self._header_matches(header):
+                current = True
+        if current:
+            return "current", "up to date"
+        if not self.translating and not self.process.prefer_external:
             try:
                 _, embedded = read_track(audio)
             except (OSError, ValueError, MutagenError):
-                return True, None  # let process_file report the problem
+                return "process", None  # let process_file report the problem
             if embedded and embedded.synced:
-                return False, "has synced lyrics embedded"
-        return True, None
+                return "embedded", "has synced lyrics embedded"
+        return "process", None
+
+    def _remove_stale(self, audio: str, written: str) -> None:
+        """Delete our own files in the other format, so players don't pick a stale one."""
+        for ext in (".lrc", ".ttml"):
+            path = _sidecar(audio, ext)
+            if path == written or not os.path.exists(path):
+                continue
+            if read_own_header(path) is not None:
+                try:
+                    os.remove(path)
+                    _log(f"removed old {path}")
+                except OSError as exc:
+                    _log(f"warning: could not remove {path}: {exc}")
+
+    def _remembered(self, entry: dict | None, signature: list, audio: str, now: float) -> bool:
+        if not entry or entry.get("sig") != signature:
+            return False
+        status = entry.get("status")
+        same_profile = entry.get("profile") == self.profile
+        age = now - entry.get("at", 0)
+        if status == "written":
+            # A deleted file means "look again".
+            return same_profile and os.path.exists(_sidecar(audio, self.target_ext))
+        if status == "embedded":
+            return same_profile
+        if status == "no-lyrics":
+            return age < self.options.retry_after
+        if status == "translation-failed":
+            return same_profile and age < self.options.translation_retry
+        return False
+
+    def _process(self, audio: str) -> tuple[bool, object]:
+        on_event = self._print_event if self.options.verbose else None
+        result = process_file(audio, self.process, on_event)
+        if result.ok:
+            source = result.resolved.source if result.resolved else "?"
+            sync = result.resolved.sync if result.resolved else "?"
+            _log(f"wrote {result.out_path} ({source}, {sync})")
+            self._remove_stale(audio, result.out_path or "")
+        else:
+            first_line = (result.error or "unknown error").splitlines()[0]
+            prefix = "translation failed" if result.failure == "translation" else "no lyrics"
+            _log(f"{prefix}: {first_line}")
+        return result.ok, result
+
+    # -- one song in a scan ----------------------------------------------------
 
     def _handle(self, audio: str, stats: ScanStats) -> None:
         try:
@@ -164,53 +274,66 @@ class Watcher:
         signature = [int(st.st_mtime), st.st_size]
         now = self.clock()
 
-        previous = self.state.entries.get(audio)
-        if previous and previous.get("sig") == signature:
-            status = previous.get("status")
-            # A deleted .lrc means "look again", so "written" needs the file.
-            if status == "written" and has_lyrics_file(audio):
-                stats.remembered += 1
-                return
-            if status == "embedded":
-                stats.remembered += 1
-                return
-            if status == "no-lyrics" and now - previous.get("at", 0) < self.options.retry_after:
-                stats.remembered += 1
-                return
+        if self._remembered(self.state.entries.get(audio), signature, audio, now):
+            stats.remembered += 1
+            return
 
         if 0 <= now - st.st_mtime < self.options.settle:
             stats.skipped += 1  # still being written; next scan
             return
 
-        needed, reason = self._needs_lyrics(audio)
-        if not needed:
-            # Lyrics files are checked on every scan (cheap); embedded lyrics
-            # are remembered so tags are not re-read until the file changes.
-            if reason and "embedded" in reason:
-                self.state.record(audio, signature, "embedded", reason)
+        action, reason = self._inspect(audio)
+        if action != "process":
             stats.skipped += 1
+            # User files are checked on every scan (cheap); the rest is
+            # remembered until the song or the settings change.
+            if action == "current":
+                self.state.record(audio, signature, "written", reason, self.profile, now)
+            elif action == "embedded":
+                self.state.record(audio, signature, "embedded", reason, self.profile, now)
             if self.options.verbose:
                 _log(f"skip {audio}: {reason}")
             return
 
-        on_event = self._print_event if self.options.verbose else None
-        result = process_file(audio, self.process, on_event)
-        if result.ok:
+        ok, result = self._process(audio)
+        if ok:
             stats.written += 1
-            source = result.resolved.source if result.resolved else "?"
-            sync = result.resolved.sync if result.resolved else "?"
-            _log(f"wrote {result.out_path} ({source}, {sync})")
-            self.state.record(audio, signature, "written", source)
+            self.state.record(audio, signature, "written", result.resolved.source if result.resolved else None,
+                              self.profile, now)
+        elif result.failure == "translation":
+            stats.translation_failed += 1
+            self.state.record(audio, signature, "translation-failed",
+                              (result.error or "").splitlines()[0], self.profile, now)
         else:
             stats.no_lyrics += 1
-            first_line = (result.error or "unknown error").splitlines()[0]
-            _log(f"no lyrics: {first_line}")
-            self.state.record(audio, signature, "no-lyrics", first_line)
+            self.state.record(audio, signature, "no-lyrics",
+                              (result.error or "").splitlines()[0], self.profile, now)
         if self.state.dirty >= 25:
             self.state.save()
         self._beat()
         if self.options.delay:
             self.stop.wait(self.options.delay)
+
+    # -- a single song, on request ---------------------------------------------
+
+    def process_one(self, audio: str) -> int:
+        """Process one song now: no waiting, no state, redo our own file.
+
+        Lyrics files written by someone else are still left alone unless
+        ``overwrite`` is set.
+        """
+        if not os.path.isfile(audio):
+            _log(f"error: song not found: {audio}")
+            return 2
+        if not is_audio_file(audio):
+            _log(f"error: not an audio file: {audio}")
+            return 2
+        action, reason = self._inspect(audio)
+        if action == "user":
+            _log(f"skipped {audio}: {reason} (use --overwrite to replace it)")
+            return 1
+        ok, _ = self._process(audio)
+        return 0 if ok else 1
 
     @staticmethod
     def _print_event(event: Event) -> None:
@@ -295,7 +418,8 @@ def _build_parser() -> argparse.ArgumentParser:
                     "LYRICS_PROVIDERS, ...) come from the environment or config file.",
     )
     p.add_argument("directory", nargs="?", default=os.environ.get("MUSIC_DIR", "/music"),
-                   help="music directory to watch (default: MUSIC_DIR env or /music)")
+                   help="music directory to watch (default: MUSIC_DIR env or /music), "
+                        "or one song to process right away")
     p.add_argument("--once", action="store_true", default=_env_bool("WATCH_ONCE"),
                    help="scan once and exit (env WATCH_ONCE)")
     p.add_argument("--interval", type=float, default=_env_float("WATCH_INTERVAL", 60.0),
@@ -314,6 +438,15 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="replace existing .lrc files (env OVERWRITE_LRC)")
     p.add_argument("--translate-to", metavar="LANG", default=os.environ.get("TARGET_LANG") or None,
                    help="also translate lyrics into this language (env TARGET_LANG)")
+    p.add_argument("--format", choices=["lrc", "ttml"],
+                   default=(os.environ.get("TRANSLATION_FORMAT") or "lrc").strip().lower(),
+                   help="file format when translating or romanizing: lrc (lines stacked under "
+                        "each original line) or ttml (separate translation/romanization layers, "
+                        "for Navidrome 0.63+) (env TRANSLATION_FORMAT, default lrc)")
+    p.add_argument("--translation-retry-hours", type=float,
+                   default=_env_float("TRANSLATION_RETRY_HOURS", 1.0), metavar="HOURS",
+                   help="when translating fails, try that song again after this many hours "
+                        "(env TRANSLATION_RETRY_HOURS, default 1)")
     p.add_argument("--romanize", action="store_true", default=_env_bool("ROMANIZE"),
                    help="add romanized lines for Japanese/Chinese (env ROMANIZE)")
     p.add_argument("--state", metavar="PATH", default=os.environ.get("WATCH_STATE") or None,
@@ -340,6 +473,7 @@ def main(argv: list[str] | None = None) -> int:
         root=os.path.abspath(args.directory),
         interval=0.0 if args.once else max(1.0, args.interval),
         retry_after=max(0.0, args.retry_days) * 24 * 3600,
+        translation_retry=max(0.0, args.translation_retry_hours) * 3600,
         settle=max(0.0, args.settle),
         delay=max(0.0, args.delay),
         overwrite=args.overwrite,
@@ -347,13 +481,21 @@ def main(argv: list[str] | None = None) -> int:
         heartbeat_path=args.heartbeat,
         verbose=args.verbose,
     )
+    if args.format not in ("lrc", "ttml"):
+        _log(f"error: TRANSLATION_FORMAT must be lrc or ttml, got {args.format!r}")
+        return 2
+    translating = bool(args.translate_to) or args.romanize
     process = ProcessOptions(
         settings=settings,
         translate=bool(args.translate_to),
         target_lang=args.translate_to,
         romanize=args.romanize,
+        # The layered format only matters when there are layers to write.
+        output_format=args.format if translating else "lrc",
     )
     watcher = Watcher(watch, process)
+    if os.path.isfile(watch.root):
+        return watcher.process_one(watch.root)
 
     def on_signal(signum, _frame):
         _log("stopping after the current song")

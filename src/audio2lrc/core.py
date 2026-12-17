@@ -14,6 +14,7 @@ from typing import Callable, Iterable, Literal
 from mutagen import MutagenError
 
 from audio2lrc.audio.tags import read_track
+from audio2lrc.lrc.ttml import own_header, render_ttml
 from audio2lrc.lrc.writer import render_lrc
 from audio2lrc.models import (
     LyricLine,
@@ -44,6 +45,8 @@ AUDIO_EXTENSIONS = frozenset({
 LOW_CONFIDENCE_WARNING = 0.75
 
 EventLevel = Literal["info", "note", "warning", "error"]
+OutputFormat = Literal["lrc", "ttml"]
+FailureKind = Literal["read", "no-lyrics", "translation", "write"]
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,7 @@ class ProcessOptions:
     out: str | None = None  # output path; default is next to the audio file
     write: bool = True  # False: build the .lrc text but do not write it
     word_timing: bool | None = None  # Enhanced LRC word tags; None: settings
+    output_format: OutputFormat = "lrc"  # "ttml": layered translation/romanization
 
     def validate(self) -> None:
         if self.translate and not self.target_lang:
@@ -103,10 +107,12 @@ class ProcessResult:
     meta: TrackMetadata | None = None
     resolved: ResolvedLyrics | None = None
     lines: list[LyricLine] = field(default_factory=list)  # output lines
-    lrc: str | None = None
+    lrc: str | None = None  # rendered file text (.lrc, or .ttml when format is "ttml")
     out_path: str | None = None  # set once the file was written
     detected_lang: str | None = None
     error: str | None = None
+    failure: FailureKind | None = None  # what went wrong, when not ok
+    format: OutputFormat | None = None  # format of ``lrc`` (the rendered text)
 
 
 @dataclass
@@ -201,6 +207,67 @@ def _skip_indices(lines: list[LyricLine]) -> set[int]:
     return skip
 
 
+@dataclass
+class TextLayers:
+    """Translation and romanization per lyric line, aligned with the lines.
+
+    An entry is None where a line has no layer text: section markers and
+    empty lines, or where the result equals the original.
+    """
+
+    translations: list[str | None] | None = None
+    romanizations: list[str | None] | None = None
+    detected_lang: str | None = None
+    note: str | None = None  # e.g. why the translation was skipped
+
+
+def build_layers(
+    lines: list[LyricLine],
+    *,
+    translate: bool,
+    romanize: bool,
+    source_lang: str | None,
+    target_lang: str | None,
+    translator: Translator | None = None,
+) -> TextLayers:
+    """Translate and/or romanize every line.  Raises TranslationError."""
+    layers = TextLayers()
+    texts = [l.text for l in lines]
+    if translate:
+        skip = _skip_indices(lines)
+        translated, detected = translate_batched(
+            translator or build_translator(), texts, source_lang, target_lang
+        )
+        detected = normalize_lang(detected)
+        layers.detected_lang = detected
+        target = normalize_lang(target_lang)
+        if detected and target and detected == target:
+            layers.note = (
+                f"source and target language are the same ({detected}); "
+                "translation skipped, original lyrics kept"
+            )
+        else:
+            layers.translations = [
+                None if i in skip or t == texts[i] else t for i, t in enumerate(translated)
+            ]
+    if romanize:
+        layers.romanizations = [
+            None if r == texts[i] else r for i, r in enumerate(romanize_lines(texts))
+        ]
+    return layers
+
+
+def stack_layers(lines: list[LyricLine], layers: TextLayers) -> list[LyricLine]:
+    """One LRC line list: each original line, then its romanization and translation."""
+    out: list[LyricLine] = []
+    for i, line in enumerate(lines):
+        out.append(line)
+        for layer in (layers.romanizations, layers.translations):
+            if layer is not None and layer[i] is not None:
+                out.append(LyricLine(line.time, layer[i]))
+    return out
+
+
 def build_output_lines(
     lines: list[LyricLine],
     *,
@@ -210,46 +277,16 @@ def build_output_lines(
     target_lang: str | None,
     translator: Translator | None = None,
 ) -> tuple[list[LyricLine], str | None, str | None, bool]:
-    """Apply translation/romanization, returning (lines, detected, note, romanized)."""
-    if not translate:
-        if romanize:
-            rom = romanize_lines([l.text for l in lines])
-            out: list[LyricLine] = []
-            for line, r in zip(lines, rom):
-                out.append(line)
-                if r != line.text:
-                    out.append(LyricLine(line.time, r))
-            return out, None, None, True
+    """Apply translation/romanization, returning (lines, detected, note, romanized).
+
+    romanized is True when romanization was requested.
+    """
+    if not translate and not romanize:
         return lines, None, None, False
-
-    skip = _skip_indices(lines)
-    texts = [l.text for l in lines]
-    translated, detected = translate_batched(
-        translator or build_translator(), texts, source_lang, target_lang
-    )
-    detected = normalize_lang(detected)
-    target = normalize_lang(target_lang)
-
-    note: str | None = None
-    if detected and target and detected == target:
-        note = (
-            f"source and target language are the same ({detected}); "
-            "translation skipped, original lyrics kept"
-        )
-        translated = None
-
-    rom: list[str] | None = romanize_lines(texts) if romanize else None
-
-    out = []
-    romanized = False
-    for i, line in enumerate(lines):
-        out.append(line)
-        if rom is not None and rom[i] != line.text:
-            out.append(LyricLine(line.time, rom[i]))
-            romanized = True
-        if translated is not None and i not in skip and translated[i] != line.text:
-            out.append(LyricLine(line.time, translated[i]))
-    return out, detected, note, romanized
+    layers = build_layers(lines, translate=translate, romanize=romanize,
+                          source_lang=source_lang, target_lang=target_lang,
+                          translator=translator)
+    return stack_layers(lines, layers), layers.detected_lang, layers.note, romanize
 
 
 # -- pipeline ----------------------------------------------------------------
@@ -275,8 +312,9 @@ def process_file(
     emit = _Emitter(on_event, audio)
     result = ProcessResult(ok=False, input=audio)
 
-    def fail(message: str) -> ProcessResult:
+    def fail(message: str, kind: FailureKind) -> ProcessResult:
         result.error = message
+        result.failure = kind
         emit("error", message)
         return result
 
@@ -284,7 +322,7 @@ def process_file(
         options.validate()
         meta, embedded = read_track(audio)
     except (OSError, ValueError, MutagenError) as exc:
-        return fail(f"{audio}: {exc}")
+        return fail(f"{audio}: {exc}", "read")
     result.meta = meta
 
     if meta.filename_guess:
@@ -311,7 +349,7 @@ def process_file(
             concurrency=options.settings.provider_concurrency,
         )
     except LyricsNotFoundError as exc:
-        return fail(f"{audio}: {exc}")
+        return fail(f"{audio}: {exc}", "no-lyrics")
 
     return _finish(result, resolved, meta, options, emit,
                    output_path(audio, options.out), error_prefix=f"{audio}: ")
@@ -331,6 +369,7 @@ def process_link(
         resolved, meta = resolve_from_url(url)
     except (LyricsNotFoundError, ValueError) as exc:
         result.error = str(exc)
+        result.failure = "no-lyrics"
         emit("error", result.error)
         return result
     result.meta = meta
@@ -372,9 +411,7 @@ def _finish(
 
     translated_from: str | None = None
     target_lang: str | None = None
-    romanized = False
-    note: str | None = None
-    lines = resolved.lines
+    layers = TextLayers()
 
     if options.translate or options.romanize:
         translator = (
@@ -382,7 +419,7 @@ def _finish(
             if options.translate else None
         )
         try:
-            lines, detected, note, romanized = build_output_lines(
+            layers = build_layers(
                 resolved.lines,
                 translate=options.translate,
                 romanize=options.romanize,
@@ -392,28 +429,48 @@ def _finish(
             )
         except TranslationError as exc:
             result.error = f"{error_prefix}{exc}"
+            result.failure = "translation"
             emit("error", result.error)
             return result
-        result.detected_lang = detected
+        result.detected_lang = layers.detected_lang
         if options.translate:
-            translated_from = detected or options.source_lang or "unknown"
+            translated_from = layers.detected_lang or options.source_lang or "unknown"
             target_lang = normalize_lang(options.target_lang)
-            if note:
-                emit("note", note)
+            if layers.note:
+                emit("note", layers.note)
 
-    result.lines = lines
-    result.lrc = render_lrc(
-        meta,
-        lines,
-        source=resolved.source,
-        unsynced=resolved.unsynced,
-        translated_from=translated_from,
-        target_lang=target_lang,
-        romanized=romanized,
-        note=note,
-        attribution=resolved.attribution,
-        word_timing=options.effective_word_timing,
-    )
+    fmt = options.output_format
+    if fmt == "ttml" and resolved.unsynced:
+        emit("note", "TTML needs synced lyrics; writing .lrc instead")
+        fmt = "lrc"
+    if fmt == "ttml":
+        if not options.out:  # an explicit --out path is used as given
+            out_path = os.path.splitext(out_path)[0] + ".ttml"
+        result.lines = resolved.lines
+        result.lrc = render_ttml(
+            resolved.lines,
+            translations=layers.translations,
+            romanizations=layers.romanizations,
+            source_lang=translated_from if translated_from != "unknown" else options.source_lang,
+            target_lang=target_lang,
+            header=own_header(source=resolved.source, target_lang=target_lang,
+                              romanized=options.romanize, credit=resolved.attribution),
+        )
+    else:
+        result.lines = stack_layers(resolved.lines, layers)
+        result.lrc = render_lrc(
+            meta,
+            result.lines,
+            source=resolved.source,
+            unsynced=resolved.unsynced,
+            translated_from=translated_from,
+            target_lang=target_lang,
+            romanized=options.romanize,
+            note=layers.note,
+            attribution=resolved.attribution,
+            word_timing=options.effective_word_timing,
+        )
+    result.format = fmt
 
     if options.write:
         try:
@@ -421,6 +478,7 @@ def _finish(
                 fh.write(result.lrc)
         except OSError as exc:
             result.error = f"cannot write {out_path}: {exc}"
+            result.failure = "write"
             emit("error", result.error)
             return result
         result.out_path = out_path

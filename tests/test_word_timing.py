@@ -122,3 +122,54 @@ def test_ttml_to_lrc_round_trips_through_the_lrc_parser():
 def test_bad_ttml_is_rejected(doc):
     with pytest.raises(TTMLError):
         parse_ttml(doc)
+
+
+# -- writing TTML ----------------------------------------------------------------
+
+from audio2lrc.lrc.ttml import own_header, read_own_header, render_ttml
+
+
+def test_render_ttml_round_trip_with_layers(tmp_path):
+    lines = parse_lrc(ENHANCED) + [LyricLine(None, "[Chorus]")]
+    text = render_ttml(
+        lines,
+        translations=["Hallo helle Welt", None, None],
+        romanizations=[None, "Sekando rain", None],
+        source_lang="en", target_lang="de",
+        header=own_header(source="betterlyrics", target_lang="de", romanized=True,
+                          credit="Lyrics via X -- Y"),
+    )
+    back, duration = parse_ttml(text)
+    assert [l.text for l in back] == ["Hello bright world", "Second line"]
+    assert [(round(w.time, 2), w.text) for w in back[0].words] == \
+           [(1.0, "Hel"), (1.2, "lo "), (1.5, "bright "), (2.0, "world")]
+    assert back[0].end == pytest.approx(2.8)
+    assert back[1].end == pytest.approx(8.0)  # last line: start (3.0) + 5s default
+    assert '<translation type="replacement" xml:lang="de"><text for="L1">Hallo helle Welt</text>' in text
+    assert '<transliteration xml:lang="en-Latn"><text for="L2">Sekando rain</text>' in text
+    assert 'itunes:key="L1"' in text and 'itunes:timing="Word"' in text
+
+    path = tmp_path / "x.ttml"
+    path.write_text(text)
+    info = read_own_header(str(path))
+    assert info["source"] == "betterlyrics" and info["target-lang"] == "de"
+    assert info["romanized"] == "true"
+
+
+def test_render_ttml_escapes_and_line_timing():
+    text = render_ttml([LyricLine(1.0, "Rock & <roll>"), LyricLine(3.0, "x")])
+    assert "Rock &amp; &lt;roll&gt;" in text and 'itunes:timing="Line"' in text
+    assert "<head>" not in text
+    back, _ = parse_ttml(text)
+    assert back[0].text == "Rock & <roll>" and back[0].end == 3.0
+
+
+def test_read_own_header_for_lrc(tmp_path):
+    ours = tmp_path / "a.lrc"
+    ours.write_text(render_lrc(TrackMetadata(), [LyricLine(1.0, "x")], source="kugou.com",
+                               target_lang="en", romanized=True))
+    assert read_own_header(str(ours)) == {"source": "kugou.com", "target-lang": "en", "romanized": "true"}
+    plain = tmp_path / "b.lrc"
+    plain.write_text("[00:01.00]hand made\n")
+    assert read_own_header(str(plain)) is None
+    assert read_own_header(str(tmp_path / "missing.lrc")) is None

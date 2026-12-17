@@ -272,6 +272,47 @@ How it behaves:
   variables, or in `/config/config.toml`.
 - Stops cleanly on `docker stop`, and has a health check.
 
+### Translation in Docker
+
+Set `TARGET_LANG` (for example `en`), and optionally `ROMANIZE=true`. The
+translator is chosen with `TRANSLATOR_BACKEND` and its keys, as described in
+[Configuration](#configuration-translation-backends). The free `google`
+backend is the default.
+
+- **Two file formats** (`TRANSLATION_FORMAT`):
+  - `lrc` (default): the translation and romanization are extra lines with the
+    same timestamp, under each original line. Every player shows these, but
+    as ordinary lyric lines.
+  - `ttml`: writes `song.ttml`, with the translation and romanization as
+    separate layers keyed to each line, plus word timing when the source has
+    it. Navidrome 0.63+ reads them as "translation" and "pronunciation"
+    lyrics, and prefers `.ttml` over `.lrc`. Players that understand these
+    layers show the translation under each line; players that don't show the
+    original only.
+- **Changing settings later:** audio2lrc marks the files it writes. When you
+  turn translation on, change the language or switch the format, it redoes
+  *its own* files on the next scans, and removes its old file in the other
+  format so a player never picks a stale one. Lyrics files that audio2lrc did
+  not write are never changed (unless `OVERWRITE_LRC=true`).
+- **Failed translations** (for example, when the free endpoint rate-limits a
+  big library) write nothing. The song is tried again after
+  `TRANSLATION_RETRY_HOURS` (default 1), not after the 7 days used for songs
+  without lyrics.
+
+### One song at a time
+
+Pass a song instead of a folder to process just that song, right away. It
+doesn't wait for the file to settle or for a retry timer, and it redoes
+audio2lrc's own lyrics file for it. It uses the same settings as the
+running container:
+
+```bash
+docker exec audio2lrc audio2lrc-watch "/music/Artist/Album/01 Song.flac"
+```
+
+Lyrics files audio2lrc didn't write are still left alone unless you add
+`--overwrite`.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `WATCH_INTERVAL` | `60` | Seconds between scans |
@@ -282,6 +323,8 @@ How it behaves:
 | `OVERWRITE_LRC` | `false` | Replace existing `.lrc` files |
 | `TARGET_LANG` | | Also translate into this language (backend: `TRANSLATOR_BACKEND`) |
 | `ROMANIZE` | `false` | Add romaji/pinyin lines |
+| `TRANSLATION_FORMAT` | `lrc` | `lrc` (stacked lines) or `ttml` (separate layers, Navidrome 0.63+) |
+| `TRANSLATION_RETRY_HOURS` | `1` | Try a song again this long after its translation failed |
 | `LRC_WORD_TIMING` | `false` | Write Enhanced LRC word timing (Navidrome 0.63+ reads it) |
 | `WATCH_VERBOSE` | `false` | Log every step |
 
@@ -406,6 +449,14 @@ Select the lyrics source. Default: `lrclib` (or the `LYRICS_PROVIDER` env var).
   it. A strong line-synced LRCLIB hit still waits for Better Lyrics (which may
   have word timing) but never queries NetEase, QQ Music or KuGou. The other
   verified matches are listed as `also found:` alternatives.
+
+### `--format lrc | ttml`
+`lrc` (default) writes the translation and romanization as extra lines under
+each original line. `ttml` writes a `.ttml` file instead, with the
+translation and romanization as separate layers that
+[Navidrome](https://www.navidrome.org) 0.63+ serves as "translation" and
+"pronunciation" lyrics, plus word timing when available. TTML needs synced
+lyrics; for plain lyrics a `.lrc` is written instead.
 
 ### `--word-timing`
 When the lyrics have word-by-word timing (Better Lyrics, or embedded Enhanced

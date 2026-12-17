@@ -141,3 +141,163 @@ def ttml_to_lrc(text: str) -> tuple[str, float | None]:
         else:
             out.append(render_line(line, word_timing=True))
     return "\n".join(out) + ("\n" if out else ""), duration
+
+
+# -- writing -------------------------------------------------------------------
+
+_DEFAULT_LINE_SECONDS = 5.0  # end of a last line whose end is unknown
+
+
+def own_header(
+    *,
+    source: str | None,
+    target_lang: str | None,
+    romanized: bool,
+    credit: str | None = None,
+) -> str:
+    """The comment that marks a .ttml file as written by audio2lrc."""
+    parts = [f"source={source or 'unknown'}", f"target-lang={target_lang or '-'}",
+             f"romanized={'true' if romanized else 'false'}"]
+    if credit:
+        parts.append(f"credit={credit}")
+    # "--" is not allowed inside an XML comment.
+    return "audio2lrc: " + "; ".join(p.replace("--", "- -") for p in parts)
+
+
+def _clock(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    minutes, secs = divmod(seconds, 60.0)
+    if minutes >= 60:
+        hours, minutes = divmod(minutes, 60.0)
+        return f"{int(hours)}:{int(minutes):02d}:{secs:06.3f}"
+    return f"{int(minutes)}:{secs:06.3f}"
+
+
+def _esc(text: str) -> str:
+    return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;"))
+
+
+def render_ttml(
+    lines: list[LyricLine],
+    *,
+    translations: list[str | None] | None = None,
+    romanizations: list[str | None] | None = None,
+    source_lang: str | None = None,
+    target_lang: str | None = None,
+    header: str | None = None,
+) -> str:
+    """Write synced lines as Apple-style TTML.
+
+    Word-synced lines get one ``<span>`` per word.  Translations and
+    romanizations go in ``<iTunesMetadata>`` as ``<translation>`` and
+    ``<transliteration>`` entries keyed to each line, which Navidrome 0.63+
+    serves as separate "translation" and "pronunciation" lyrics.  Lines
+    without a time (section markers) are left out.
+    """
+    timed = [(i, l) for i, l in enumerate(lines) if l.time is not None]
+    word_timed = any(l.words for _, l in timed)
+    lang = source_lang or "und"
+
+    body: list[str] = []
+    trans: list[str] = []
+    roman: list[str] = []
+    for n, (i, line) in enumerate(timed):
+        key = f"L{n + 1}"
+        start = line.time or 0.0
+        if line.end is not None and line.end > start:
+            end = line.end
+        elif n + 1 < len(timed):
+            end = max(start, timed[n + 1][1].time or start)
+        else:
+            end = start + _DEFAULT_LINE_SECONDS
+        if line.words:
+            spans = []
+            for w, word in enumerate(line.words):
+                w_end = line.words[w + 1].time if w + 1 < len(line.words) else end
+                text = word.text.rstrip()
+                gap = " " if word.text != text else ""
+                spans.append(f'<span begin="{_clock(word.time)}" end="{_clock(max(word.time, w_end))}">'
+                             f"{_esc(text)}</span>{gap}")
+            content = "".join(spans).rstrip()
+        else:
+            content = _esc(line.text)
+        body.append(f'<p begin="{_clock(start)}" end="{_clock(end)}" itunes:key="{key}">{content}</p>')
+        if translations is not None and translations[i]:
+            trans.append(f'<text for="{key}">{_esc(translations[i])}</text>')
+        if romanizations is not None and romanizations[i]:
+            roman.append(f'<text for="{key}">{_esc(romanizations[i])}</text>')
+
+    meta: list[str] = []
+    if trans:
+        meta.append(f'<translations><translation type="replacement" xml:lang="{_esc(target_lang or "und")}">'
+                    + "".join(trans) + "</translation></translations>")
+    if roman:
+        meta.append(f'<transliterations><transliteration xml:lang="{_esc(lang)}-Latn">'
+                    + "".join(roman) + "</transliteration></transliterations>")
+    head = ""
+    if meta:
+        head = ('<head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">'
+                + "".join(meta) + "</iTunesMetadata></metadata></head>")
+    last_end = _clock(_end_of(timed)) if timed else "0:00.000"
+
+    out = ['<?xml version="1.0" encoding="UTF-8"?>']
+    if header:
+        out.append(f"<!-- {header} -->")
+    out.append(
+        '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" '
+        f'xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="{"Word" if word_timed else "Line"}" '
+        f'xml:lang="{_esc(lang)}">'
+        + head
+        + f'<body dur="{last_end}"><div>'
+    )
+    out.extend(body)
+    out.append("</div></body></tt>")
+    return "\n".join(out) + "\n"
+
+
+def _end_of(timed: list[tuple[int, LyricLine]]) -> float:
+    line = timed[-1][1]
+    start = line.time or 0.0
+    return line.end if line.end is not None and line.end > start else start + _DEFAULT_LINE_SECONDS
+
+
+# -- recognising our own files -------------------------------------------------
+
+_TTML_HEADER_RE = re.compile(r"<!--\s*audio2lrc:\s*(.*?)\s*-->", re.S)
+_LRC_HEADER_RE = re.compile(r"^#X-([A-Z-]+):\s*(.*)$")
+
+
+def read_own_header(path: str) -> dict[str, str] | None:
+    """Settings an audio2lrc-written .lrc or .ttml was made with; None if not ours.
+
+    Keys: ``source``, ``target-lang`` (``-`` when not translated) and
+    ``romanized`` (``true``/``false``).
+    """
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            head = fh.read(4096)
+    except OSError:
+        return None
+    if path.lower().endswith(".ttml"):
+        m = _TTML_HEADER_RE.search(head)
+        if not m:
+            return None
+        info = {}
+        for part in m.group(1).split(";"):
+            key, _, value = part.strip().partition("=")
+            if key:
+                info[key] = value
+        return info
+    found: dict[str, str] = {}
+    for raw in head.lstrip("\ufeff").splitlines()[:40]:
+        m = _LRC_HEADER_RE.match(raw.strip())
+        if m:
+            found[m.group(1).lower()] = m.group(2).strip()
+    if "source" not in found:
+        return None
+    return {
+        "source": found["source"],
+        "target-lang": found.get("target-lang", "-"),
+        "romanized": "true" if found.get("romanized") == "true" else "false",
+    }
