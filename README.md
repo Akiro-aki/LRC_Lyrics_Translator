@@ -388,6 +388,23 @@ provider and why it was rejected (for example
 Copy `.env.example` to `.env` (auto-loaded from the working directory or your
 home directory) or export the variables directly.
 
+Settings can also live in a TOML config file, read from `$A2LRC_CONFIG` or
+the per-user config directory (`~/.config/audio2lrc/config.toml` on Linux,
+`~/Library/Application Support/audio2lrc/config.toml` on macOS,
+`%LOCALAPPDATA%\audio2lrc\config.toml` on Windows). Keys are the lowercase
+variable names (dashes or underscores both work):
+
+```toml
+lyrics_provider = "auto"
+min_confidence = 0.7
+translator_backend = "gemini"
+gemini_api_key = "..."
+```
+
+Precedence, highest first: command-line flags, environment variables (and
+`.env`), the config file, built-in defaults. An invalid value (for example
+`LYRICS_MIN_CONFIDENCE=1.5`) stops the run with an error naming the variable.
+
 ### `TRANSLATOR_BACKEND` (default `google`)
 - **`google`** — free endpoint, no key required. Default.
 - **`libretranslate`** — self-hosted instance or libretranslate.com.
@@ -501,6 +518,12 @@ network again.
 ---
 
 ## How it works
+
+The CLI, the TUI and the upcoming server are thin front-ends over one API in
+`audio2lrc.core` (`process_file`, `process_link`, `process_batch`). It never
+prints: it reports progress through an event callback and returns a
+`ProcessResult` with the metadata, chosen lyrics, rendered `.lrc` text and any
+error.
 
 1. **Reads tags** — title, artist, album, duration; embedded lyrics:
    - **ID3 (mp3):** `SYLT` (synced) preferred over `USLT` (plain)

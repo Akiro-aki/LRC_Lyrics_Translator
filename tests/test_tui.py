@@ -4,7 +4,8 @@ import pytest
 
 from conftest import SYNCED_LRC, tag_mp3
 
-from audio2lrc.tui import TUIOptions, _opts_to_args, run_pipeline
+from audio2lrc.settings import Settings
+from audio2lrc.tui import TUIOptions, _opts_to_options, run_pipeline
 
 
 @pytest.fixture
@@ -25,14 +26,14 @@ def fake_lrclib(monkeypatch):
     return set_record
 
 
-def test_opts_to_args_maps_fields():
+def test_opts_to_options_maps_fields():
     opts = TUIOptions(
         mode="file", path="/tmp/x.mp3", provider="auto",
         translate=True, target_lang="en", source_lang="fr",
         translator="gemini", api_key="k", romanize=True, out="/tmp/o.lrc",
         prefer_external=True,
     )
-    a = _opts_to_args(opts)
+    a = _opts_to_options(opts, Settings())
     assert a.provider == "auto"
     assert a.translate is True
     assert a.target_lang == "en"
@@ -43,7 +44,6 @@ def test_opts_to_args_maps_fields():
     assert a.out == "/tmp/o.lrc"
     assert a.prefer_external is True
     assert a.prefer_embedded is False
-    assert a.audio == "/tmp/x.mp3"
 
 
 def test_run_pipeline_link_mode(fake_lrclib, tmp_path, monkeypatch):
