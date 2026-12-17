@@ -14,6 +14,7 @@ import requests
 
 from audio2lrc.lrc.parser import looks_synced
 from audio2lrc.models import LyricsNotFoundError, ProviderResult, TrackMetadata
+from audio2lrc.providers.http import USER_AGENT
 from audio2lrc.providers.cache import cache_path, cached_lookup, default_cache_dir
 from audio2lrc.providers.matching import (
     Candidate,
@@ -28,7 +29,7 @@ SEARCH_URL = os.environ.get("QQMUSIC_SEARCH_URL", "https://u.y.qq.com/cgi-bin/mu
 _TIMEOUT = 20
 
 _HEADERS = {
-    "User-Agent": "audio2lrc/0.1",
+    "User-Agent": USER_AGENT,
     "Referer": "https://y.qq.com/",
 }
 

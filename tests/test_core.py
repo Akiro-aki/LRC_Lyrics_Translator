@@ -55,11 +55,30 @@ def test_process_file_unreadable(tmp_path):
     assert not result.ok and result.error.startswith(str(bad))
 
 
-def test_provider_comes_from_settings(mp3_path, tmp_path):
+def test_unknown_provider_override(mp3_path, tmp_path):
     tag_mp3(mp3_path, title="Song", artist="Artist")  # no lyrics at all
-    settings = Settings(lyrics_provider="bogus", cache_dir=str(tmp_path / "c"))
-    result = process_file(str(mp3_path), ProcessOptions(settings=settings, write=False))
+    settings = Settings(cache_dir=str(tmp_path / "c"))
+    options = ProcessOptions(settings=settings, provider="bogus", write=False)
+    result = process_file(str(mp3_path), options)
     assert not result.ok and "unknown lyrics provider" in result.error
+
+
+def test_provider_order_comes_from_settings(mp3_path, tmp_path, monkeypatch):
+    tag_mp3(mp3_path, title="Song", artist="Artist")
+    seen = {}
+
+    def fake_resolve(meta, embedded, **kwargs):
+        seen.update(kwargs)
+        raise __import__("audio2lrc.models").models.LyricsNotFoundError("stop")
+
+    monkeypatch.setattr("audio2lrc.core.resolve", fake_resolve)
+    settings = Settings(lyrics_provider="auto", providers=["kugou", "lrclib"],
+                        provider_timeout=5, provider_concurrency=2)
+    process_file(str(mp3_path), ProcessOptions(settings=settings, write=False))
+    assert seen["provider"] == "auto"
+    assert seen["order"] == ["kugou", "lrclib"]
+    assert (seen["timeout"], seen["concurrency"]) == (5, 2)
+    assert set(seen["providers"]) >= {"kugou", "lrclib", "betterlyrics"}
 
 
 def test_process_link_rejects_bad_url():
@@ -90,3 +109,29 @@ def test_batch_ignores_out_and_counts(tmp_path):
     assert good.with_suffix(".lrc").exists() and nested.with_suffix(".lrc").exists()
     assert not (tmp_path / "x.lrc").exists()
     assert events[-1].message == "batch done: 2 ok, 0 failed"
+
+
+def _word_synced_resolve(meta, embedded, **kwargs):
+    from audio2lrc.models import LyricLine, ResolvedLyrics, Word
+
+    line = LyricLine(1.0, "Made up", [Word(1.0, "Made "), Word(1.5, "up")], 2.0)
+    return ResolvedLyrics(source="betterlyrics", lines=[line], confidence=0.95,
+                          matched='"Song"', attribution="Lyrics via Example")
+
+
+def test_word_timing_output_and_credit(mp3_path, monkeypatch):
+    tag_mp3(mp3_path, title="Song", artist="Artist")
+    monkeypatch.setattr("audio2lrc.core.resolve", _word_synced_resolve)
+    events, on_event = _collect()
+
+    plain = process_file(str(mp3_path), ProcessOptions(write=False), on_event)
+    assert "[00:01.00]Made up" in plain.lrc and "<00:01.00>" not in plain.lrc
+    assert "#X-CREDIT: Lyrics via Example" in plain.lrc
+    assert any("--word-timing" in e.message for e in events)
+
+    enhanced = process_file(str(mp3_path), ProcessOptions(write=False, word_timing=True))
+    assert "[00:01.00]<00:01.00>Made <00:01.50>up <00:02.00>" in enhanced.lrc
+
+    from_settings = process_file(
+        str(mp3_path), ProcessOptions(settings=Settings(word_timing=True), write=False))
+    assert from_settings.lrc == enhanced.lrc

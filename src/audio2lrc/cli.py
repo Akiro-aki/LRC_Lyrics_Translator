@@ -46,10 +46,15 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="scan subdirectories when the positional arg is a directory")
     p.add_argument("--provider", choices=list(PROVIDER_CHOICES),
                    help="lyrics source (default: LYRICS_PROVIDER env or lrclib); "
-                        "auto asks every provider and keeps the best verified match")
+                        "auto asks every provider (order: LYRICS_PROVIDERS) and keeps "
+                        "the best verified match, preferring word-by-word timing")
     p.add_argument("--min-confidence", type=_confidence, metavar="0-1",
                    help="reject external matches below this confidence "
                         "(default: LYRICS_MIN_CONFIDENCE env or 0.6)")
+    p.add_argument("--word-timing", action="store_true", default=None,
+                   help="write word-by-word timing as Enhanced LRC (<mm:ss.xx> tags) when "
+                        "the source has it (default: LRC_WORD_TIMING env or off; players "
+                        "without Enhanced LRC support show the tags as text)")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--prefer-embedded", action="store_true", help="prefer the file's embedded lyrics")
     group.add_argument("--prefer-external", action="store_true",
@@ -98,6 +103,7 @@ def _options_from_args(args: argparse.Namespace, settings: Settings) -> ProcessO
         translator=args.translator,
         api_key=args.api_key,
         out=args.out,
+        word_timing=getattr(args, "word_timing", None),
     )
 
 

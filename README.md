@@ -44,7 +44,8 @@ The resulting `.lrc` (works in any player that supports synced lyrics):
 
 - **Zero configuration** — lyrics come from the file itself, no typing song names
 - **Offline when possible** — uses lyrics already embedded in the file's tags
-- **Free synced lyrics** — falls back to LRCLIB, NetEase Cloud Music or QQ Music (no API key required), with on-disk caching
+- **Free synced lyrics**: falls back to LRCLIB, Better Lyrics, NetEase Cloud Music, QQ Music or KuGou (no API key required), asked concurrently, with on-disk caching
+- **Word-by-word timing**: Better Lyrics TTML and Enhanced LRC are read with per-word timing, and can be written as Enhanced LRC (`--word-timing`)
 - **Verified matches** — every result is checked against the file's title, artist and duration; live/remix/karaoke/cover versions and lyrics for a different cut are rejected
 - **Translation** — Google (free, no key), LibreTranslate, Gemini, or any OpenAI-compatible API
 - **Romanization** — romaji for Japanese, pinyin for Chinese
@@ -327,16 +328,38 @@ Default priority:
 `--prefer-embedded` moves embedded lyrics ahead of any external result;
 `--prefer-external` does the reverse.
 
-### `--provider lrclib | netease | qqmusic | auto`
+### `--provider lrclib | betterlyrics | netease | qqmusic | kugou | auto`
 Select the lyrics source. Default: `lrclib` (or the `LYRICS_PROVIDER` env var).
 
-- **`lrclib`** — [LRCLIB](https://lrclib.net), free, best coverage for Western music.
-- **`netease`** — [NetEase Cloud Music](https://music.163.com), free, strong coverage for CJK music (Chinese, Japanese, Korean).
-- **`qqmusic`** — [QQ Music](https://y.qq.com), free, the widest Chinese catalogue (e.g. Jay Chou is QQ-only) and good K-pop/J-pop coverage.
-- **`auto`** — asks LRCLIB, then NetEase, then QQ Music, and keeps the best
-  verified match (synced beats plain, then highest confidence). A synced
-  match with confidence ≥ 0.9 ends the search early, so most Western tracks
-  still cost a single LRCLIB request.
+- **`lrclib`**: [LRCLIB](https://lrclib.net). Free, best coverage for Western music.
+- **`betterlyrics`**: the [Better Lyrics](https://docs.betterlyrics.org) API.
+  Apple-style TTML with **word-by-word timing**. Without an API key it only
+  answers for songs already in its cache (popular songs) and allows about 15
+  requests per window. Set `BETTERLYRICS_API_KEY` to look up any song. A cache
+  miss without a key is re-checked after a week.
+- **`netease`**: [NetEase Cloud Music](https://music.163.com). Free, strong coverage for CJK music (Chinese, Japanese, Korean).
+- **`qqmusic`**: [QQ Music](https://y.qq.com). Free, the widest Chinese catalogue (e.g. Jay Chou is QQ-only) and good K-pop/J-pop coverage.
+- **`kugou`**: [KuGou Music](https://www.kugou.com). Free, line-synced, strong for CJK music.
+- **`auto`**: asks the providers in `LYRICS_PROVIDERS` order (default
+  `lrclib,betterlyrics,netease,qqmusic,kugou`), a few at a time, and keeps the
+  best verified match:
+  1. word-synced beats line-synced, which beats plain text;
+  2. then the higher match confidence, up to 0.9 ("strong");
+  3. then the earlier provider in the list.
+
+  A strong match ends the search as soon as nothing still pending could beat
+  it. A strong line-synced LRCLIB hit still waits for Better Lyrics (which may
+  have word timing) but never queries NetEase, QQ Music or KuGou. The other
+  verified matches are listed as `also found:` alternatives.
+
+### `--word-timing`
+When the lyrics have word-by-word timing (Better Lyrics, or embedded Enhanced
+LRC), write it as Enhanced LRC: `[00:12.34]<00:12.34>word <00:12.80>word`.
+Off by default (or set `LRC_WORD_TIMING=true`), because players without
+Enhanced LRC support show the `<...>` tags as text. Without it the same lyrics
+are written as normal line-synced LRC.
+
+Sources that ask for credit get a `#X-CREDIT:` line in the `.lrc`.
 
 ### `--min-confidence 0-1`
 Reject external matches below this confidence. Default `0.6` (or the
@@ -462,8 +485,13 @@ A2LRC_THEME=opencode          # TUI theme: opencode | system | one-dark | tokyon
 
 ### Lyrics source
 ```
-LYRICS_PROVIDER=lrclib   # lrclib | netease | qqmusic | auto
+LYRICS_PROVIDER=lrclib   # lrclib | betterlyrics | netease | qqmusic | kugou | auto
+LYRICS_PROVIDERS=lrclib,betterlyrics,netease,qqmusic,kugou  # order (and set) for auto
+LYRICS_PROVIDER_TIMEOUT=20      # seconds one provider may take in auto mode
+LYRICS_PROVIDER_CONCURRENCY=3   # providers asked at the same time
 LYRICS_MIN_CONFIDENCE=0.6  # reject external matches below this confidence
+BETTERLYRICS_API_KEY=      # optional: look up songs Better Lyrics has not cached
+LRC_WORD_TIMING=false      # write word-by-word timing as Enhanced LRC
 ```
 
 ---

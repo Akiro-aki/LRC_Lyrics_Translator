@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 from typing import Callable
 
 from audio2lrc.models import TrackMetadata
@@ -20,12 +21,40 @@ def default_cache_dir() -> str:
     return os.path.join(base, "audio2lrc")
 
 
-def cache_path(cache_dir: str, prefix: str, meta: TrackMetadata) -> str:
+def cache_path(cache_dir: str, prefix: str, meta: TrackMetadata, variant: str = "") -> str:
+    """Cache file for one provider and track.
+
+    ``variant`` fingerprints the provider's settings (API base, whether an
+    API key is set, ...): changing them gives new cache keys, so results
+    looked up under the old settings are not reused.
+    """
     key = hashlib.sha1(
         f"v{MATCH_VERSION}|{meta.title or ''}|{meta.artist or ''}|"
         f"{meta.album or ''}|{meta.duration or ''}".encode("utf-8")
+        + (f"|{variant}".encode("utf-8") if variant else b"")
     ).hexdigest()
     return os.path.join(cache_dir, f"{prefix}_{key}.json")
+
+
+def clear_cache(cache_dir: str | None = None, prefix: str | None = None) -> int:
+    """Delete cached results, for one provider prefix or all; returns the count."""
+    cache_dir = cache_dir or default_cache_dir()
+    removed = 0
+    try:
+        names = os.listdir(cache_dir)
+    except OSError:
+        return 0
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        if prefix and not name.startswith(f"{prefix}_"):
+            continue
+        try:
+            os.remove(os.path.join(cache_dir, name))
+            removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def read_cache(path: str) -> dict | None:
@@ -51,7 +80,10 @@ def write_cache(path: str, data: dict, label: str) -> None:
 
 
 def _is_stale(data: dict, min_confidence: float) -> bool:
-    """A cached result no longer fits the current confidence threshold."""
+    """A cached result expired or no longer fits the confidence threshold."""
+    expires = data.get("expires")
+    if isinstance(expires, (int, float)) and expires < time.time():
+        return True
     found = data.get("lrc") or data.get("plain") or data.get("instrumental")
     if found:
         return (data.get("confidence") or 0.0) < min_confidence
