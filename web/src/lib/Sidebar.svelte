@@ -1,7 +1,7 @@
 <script lang="ts">
   import { statusLabel, type Counts, type Folder, type Status } from './api'
   import StatusMark from './StatusMark.svelte'
-  import { inDesktopApp, pickFolder } from './native'
+  import { inDesktopApp, pickFolder, signOutUrl } from './native'
 
   let {
     view = $bindable(),
@@ -109,6 +109,11 @@
       onclick={() => (view = 'settings')}>
       <span class="name">Settings</span>
     </button>
+    {#if signOutUrl}
+      <form method="post" action={signOutUrl}>
+        <button class="item" type="submit"><span class="name">Sign out</span></button>
+      </form>
+    {/if}
   </div>
 </nav>
 

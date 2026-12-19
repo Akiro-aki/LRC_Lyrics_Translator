@@ -14,6 +14,7 @@ from audio2lrc.lrc.writer import render_lrc  # noqa: E402
 from audio2lrc.models import LyricLine, ResolvedLyrics, TrackMetadata, Word  # noqa: E402
 from audio2lrc.server.app import create_app  # noqa: E402
 from audio2lrc.server.library import Library  # noqa: E402
+from audio2lrc.server.remote import SESSION_COOKIE, RemoteAccess  # noqa: E402
 from audio2lrc.settings import Settings  # noqa: E402
 
 TOKEN = "test-token"
@@ -133,6 +134,99 @@ def test_index_injects_token(library, tmp_path):
     with TestClient(app, base_url="http://127.0.0.1") as c:
         html = c.get("/").text
     assert '<meta name="audio2lrc-token" content="abc">' in html
+
+
+# -- network mode (the Docker web UI) ---------------------------------------------------
+
+def remote_client(library, tmp_path, remote):
+    static = tmp_path / "static"
+    static.mkdir(exist_ok=True)
+    (static / "index.html").write_text("<!doctype html><html><head><title>x</title></head></html>")
+    app = create_app(library, token=TOKEN, config_path=str(tmp_path / "config.toml"),
+                     settings=Settings(cache_dir=str(tmp_path / "cache")), static_dir=str(static),
+                     remote=remote)
+    return TestClient(app, base_url="http://music.lan:8080", follow_redirects=False)
+
+
+def sign_in(c, password="pw"):
+    return c.post("/login", content=f"password={password}",
+                  headers={"content-type": "application/x-www-form-urlencoded"})
+
+
+def test_remote_needs_sign_in(library, tmp_path):
+    with remote_client(library, tmp_path, RemoteAccess(password="pw")) as c:
+        assert c.get("/api/health").status_code == 200
+        assert c.get("/api/tracks", headers={"x-audio2lrc-token": TOKEN}).status_code == 401
+        r = c.get("/")
+        assert r.status_code == 303 and r.headers["location"] == "/login"
+        assert TOKEN not in r.text
+        assert "Password" in c.get("/login").text
+
+
+def test_remote_sign_in_and_out(library, tmp_path):
+    with remote_client(library, tmp_path, RemoteAccess(password="pw")) as c:
+        assert sign_in(c, "nope").status_code == 401
+        r = sign_in(c)
+        assert r.status_code == 303 and r.headers["location"] == "/"
+        cookie = r.headers["set-cookie"].lower()
+        assert SESSION_COOKIE in cookie and "httponly" in cookie and "samesite=lax" in cookie
+        assert "secure" not in cookie  # plain http: a Secure cookie would never come back
+
+        html = c.get("/").text
+        assert f'content="{TOKEN}"' in html and 'name="audio2lrc-sign-out"' in html
+        assert c.get("/api/tracks", headers={"x-audio2lrc-token": TOKEN}).status_code == 200
+        # the cookie alone is not enough: the token header blocks cross-site requests
+        assert c.get("/api/tracks").status_code == 401
+        assert c.get("/login").status_code == 303
+
+        assert c.post("/logout").status_code == 303
+        assert c.get("/api/tracks", headers={"x-audio2lrc-token": TOKEN}).status_code == 401
+
+
+def test_remote_secure_cookie_behind_https_proxy(library, tmp_path):
+    with remote_client(library, tmp_path, RemoteAccess(password="pw")) as c:
+        r = c.post("/login", content="password=pw",
+                   headers={"content-type": "application/x-www-form-urlencoded",
+                            "x-forwarded-proto": "https"})
+        assert "secure" in r.headers["set-cookie"].lower()
+
+
+def test_remote_locks_out_guessing(library, tmp_path):
+    with remote_client(library, tmp_path, RemoteAccess(password="pw")) as c:
+        for _ in range(5):
+            assert sign_in(c, "guess").status_code == 401
+        assert sign_in(c).status_code == 429  # even the right password, for a while
+
+
+def test_remote_allowed_hosts(library, tmp_path):
+    with remote_client(library, tmp_path, RemoteAccess(password="pw", allowed_hosts={"music.lan"})) as c:
+        assert c.get("/api/health").status_code == 200
+        assert c.get("/api/health", headers={"host": "localhost:8080"}).status_code == 200
+        assert c.get("/api/health", headers={"host": "evil.example"}).status_code == 403
+
+
+def test_remote_without_sign_in(library, tmp_path):
+    with remote_client(library, tmp_path, RemoteAccess(password=None)) as c:
+        assert c.get("/api/tracks", headers={"x-audio2lrc-token": TOKEN}).status_code == 200
+        assert c.get("/api/tracks").status_code == 401
+        assert c.get("/login").status_code == 404
+        assert 'audio2lrc-sign-out' not in c.get("/").text
+
+
+def test_security_headers(client):
+    r = client.get("/api/health")
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_server_refuses_network_without_password(monkeypatch, tmp_path, capsys):
+    from audio2lrc.server.__main__ import main
+
+    for name in ("WEB_PASSWORD", "WEB_PASSWORD_FILE", "WEB_AUTH"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("audio2lrc.server.__main__.load_dotenv", lambda: None)
+    assert main(["--host", "0.0.0.0", "--db", str(tmp_path / "x.db")]) == 2
+    assert "needs a password" in capsys.readouterr().err
 
 
 # -- API -------------------------------------------------------------------------------

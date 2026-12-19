@@ -1,6 +1,6 @@
 name: Docker image
 
-# Builds the directory-watcher image for amd64 and arm64 and publishes it to
+# Builds the image (directory watcher and web UI) for amd64 and arm64 and publishes it to
 # GitHub Container Registry as ghcr.io/<owner>/audio2lrc when a version tag
 # (v1.2.3) is pushed. Pull requests only build it.
 
@@ -8,7 +8,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["Dockerfile", ".dockerignore", "pyproject.toml", "src/**", ".github/workflows/docker.yml"]
+    paths: ["Dockerfile", ".dockerignore", "docker/**", "pyproject.toml", "src/**", "web/**", ".github/workflows/docker.yml"]
   workflow_dispatch:
 
 permissions:

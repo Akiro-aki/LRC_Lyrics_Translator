@@ -11,3 +11,7 @@ dist
 build
 *.egg-info
 uv.lock
+desktop
+web/node_modules
+web/dist
+src/audio2lrc/server/static

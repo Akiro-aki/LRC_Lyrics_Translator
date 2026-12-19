@@ -278,7 +278,8 @@ same `config.toml` the command line reads.
 
 The Docker image runs `audio2lrc-watch`, which does one thing: it watches a
 music folder and writes a `.lrc` file next to every song that doesn't have one.
-No web interface, no database. [Navidrome](https://www.navidrome.org) 0.63 or
+The same image also has an optional [web interface](#web-interface-in-docker).
+[Navidrome](https://www.navidrome.org) 0.63 or
 newer reads `.lrc` files next to the audio, so the lyrics show up after its
 next library scan. Jellyfin and other players that read `.lrc` sidecars work
 the same way.
@@ -310,6 +311,60 @@ How it behaves:
   Music and KuGou. All the lyrics settings above work as environment
   variables, or in `/config/config.toml`.
 - Stops cleanly on `docker stop`, and has a health check.
+
+### Web interface in Docker
+
+The image also contains the desktop app's interface, for use in a browser. You
+can browse the library, filter the songs that have no lyrics, compare the
+lyrics each source found and pick another, paste your own, and fix many songs
+in one go. It runs as a second container from the same image, next to the
+watcher. In [`docker-compose.yml`](docker-compose.yml) this is the
+`audio2lrc-web` service:
+
+```bash
+docker run -d --name audio2lrc-web --restart unless-stopped \
+  --user "$(id -u):$(id -g)" \
+  -p 8080:8080 \
+  -e WEB_PASSWORD='a long password' \
+  -v /path/to/music:/music \
+  -v ./audio2lrc-config:/config \
+  --entrypoint audio2lrc-server \
+  ghcr.io/akiro-aki/audio2lrc:latest
+```
+
+Open `http://<server>:8080` and sign in with the password. `/music` is added as
+a library folder and scanned at start, and then rescanned every 10 minutes, so
+lyrics the watcher writes show up. The **Rescan** button rescans right away.
+To add another folder, mount it and type its path *inside the container*
+(for example `/music2`).
+
+- **A password is required.** The container won't start without
+  `WEB_PASSWORD` (or `WEB_PASSWORD_FILE`, for a Docker secret). Sign-ins last
+  30 days and end when the container restarts. After 5 wrong passwords
+  from one address in 5 minutes, that address is locked out for 5 minutes.
+- **Use HTTPS outside your home network.** The password is sent as typed
+  over plain HTTP. Put the UI behind a reverse proxy with TLS (Caddy,
+  Traefik, nginx…) instead of opening port 8080 to the internet. If the
+  proxy sends `X-Forwarded-Proto: https`, the session cookie is marked Secure.
+  Behind a proxy, every sign-in comes from the proxy's address, so the
+  lockout applies to everyone at once.
+- **Sharing with the watcher:** both containers read the same
+  `/config/config.toml`, so settings saved in the UI apply to the watcher
+  after it restarts. Environment variables still take priority over the file.
+  The UI keeps its library index in `/config/library.db`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WEB_PASSWORD` | | The sign-in password (required) |
+| `WEB_PASSWORD_FILE` | | Read the password from this file instead |
+| `WEB_PORT` | `8080` | Port inside the container |
+| `WEB_FOLDERS` | `/music` | Folders to add at start, separated by `:` |
+| `WEB_RESCAN_MINUTES` | `10` | Rescan this often (`0`: only at start and on request) |
+| `WEB_ALLOWED_HOSTS` | any | Comma-separated host names the UI answers to, e.g. `lyrics.example.com` |
+| `WEB_AUTH` | | `none` turns sign-in off, *only* behind a proxy that signs people in |
+
+Outside Docker the same server runs with
+`WEB_PASSWORD=… audio2lrc-server --host 0.0.0.0 --port 8080 --folder /path/to/music`.
 
 ### Translation in Docker
 

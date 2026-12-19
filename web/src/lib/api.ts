@@ -1,6 +1,8 @@
 // Client for the local audio2lrc server. The server injects a per-launch
 // token into index.html; every API call sends it back.
 
+import { signOutUrl } from './native'
+
 export type Status = 'has-lyrics' | 'embedded' | 'missing' | 'error'
 export type Sync = 'word' | 'line' | 'plain'
 
@@ -92,6 +94,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
+  if (res.status === 401 && signOutUrl) {
+    // The session ended (expired, or the server restarted): sign in again.
+    window.location.assign('/login')
+  }
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
     try {

@@ -1,10 +1,13 @@
-"""The desktop app's local API (FastAPI).
+"""The web UI's API (FastAPI), for the desktop app and the Docker image.
 
-It only serves this computer: requests must name 127.0.0.1/localhost as the
-host (which defeats DNS-rebinding pages), and every /api call except
-/api/health needs the per-launch token.  The token is handed to the web UI
-inside index.html; other websites can't read that page, so they can't learn
-it.
+By default it only serves this computer: requests must name
+127.0.0.1/localhost as the host (which defeats DNS-rebinding pages), and
+every /api call except /api/health needs the per-launch token.  The token is
+handed to the web UI inside index.html; other websites can't read that page,
+so they can't learn it.
+
+With ``remote`` (see remote.py) it serves the network instead, behind a
+password sign-in.
 """
 
 from __future__ import annotations
@@ -14,9 +17,10 @@ import threading
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Any, Literal
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
@@ -34,11 +38,25 @@ from audio2lrc.models import ResolvedLyrics, TrackMetadata, LyricLine
 from audio2lrc.providers.registry import DEFAULT_ORDER, build_providers, max_sync
 from audio2lrc.server.jobs import Job, JobManager
 from audio2lrc.server.library import STATUSES, Library, read_lyrics_file
+from audio2lrc.server.remote import (
+    SESSION_COOKIE,
+    RemoteAccess,
+    Sessions,
+    login_page,
+    password_ok,
+)
 from audio2lrc.settings import Settings, SettingsError, save_config
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 TOKEN_HEADER = "x-audio2lrc-token"
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+# Reachable without signing in, in network mode.
+PUBLIC_PATHS = {"/login", "/api/health", "/favicon.svg"}
+SECURITY_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
 
 
 class WriteOptions(BaseModel):
@@ -96,12 +114,29 @@ def create_app(
     config_path: str | None = None,
     settings: Settings | None = None,
     static_dir: str | None = STATIC_DIR,
+    remote: RemoteAccess | None = None,
+    rescan_minutes: float = 0,
+    scan_at_start: bool = False,
 ) -> FastAPI:
     jobs = JobManager()
+    sessions = Sessions()
+    sign_in = remote is not None and remote.password is not None
+    stop_rescans = threading.Event()
+
+    def rescan_loop() -> None:
+        # Picks up lyrics written by others (the directory watcher, by hand).
+        while not stop_rescans.wait(rescan_minutes * 60):
+            if not any(j.kind == "scan" and j.state in ("queued", "running") for j in jobs.list()):
+                start_scan(None)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if scan_at_start:
+            start_scan(None)
+        if rescan_minutes > 0:
+            threading.Thread(target=rescan_loop, name="rescan", daemon=True).start()
         yield
+        stop_rescans.set()
         jobs.shutdown()
 
     app = FastAPI(title="audio2lrc", version=__version__, docs_url=None, redoc_url=None,
@@ -114,16 +149,34 @@ def create_app(
 
     # -- guards ----------------------------------------------------------------
 
+    def host_allowed(host: str) -> bool:
+        if host in LOCAL_HOSTS:
+            return True
+        if remote is None:
+            return False
+        return remote.allowed_hosts is None or host in remote.allowed_hosts
+
+    def signed_in(request: Request) -> bool:
+        return not sign_in or sessions.valid(request.cookies.get(SESSION_COOKIE))
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        host = _host_name(request.headers.get("host", ""))
-        if host not in LOCAL_HOSTS:
+        host = _host_name(request.headers.get("host", "")).lower()
+        if not host_allowed(host):
             return JSONResponse({"detail": "forbidden host"}, status_code=403)
         path = request.url.path
+        if (sign_in and path not in PUBLIC_PATHS and not path.startswith("/assets/")
+                and not signed_in(request)):
+            if path.startswith("/api/"):
+                return JSONResponse({"detail": "sign in first"}, status_code=401)
+            return RedirectResponse("/login", status_code=303)
         if path.startswith("/api/") and path != "/api/health":
             if request.headers.get(TOKEN_HEADER) != token:
                 return JSONResponse({"detail": "missing or wrong token"}, status_code=401)
-        return await call_next(request)
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        return response
 
     def settings_now() -> Settings:
         return state["settings"]
@@ -354,6 +407,44 @@ def create_app(
 
         return jobs.submit("batch", work).to_dict()
 
+    # -- signing in (network mode) ----------------------------------------------
+
+    if sign_in:
+        assert remote is not None and remote.password is not None
+        password = remote.password
+
+        @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
+        def login_form(request: Request) -> Response:
+            if signed_in(request):
+                return RedirectResponse("/", status_code=303)
+            return HTMLResponse(login_page(), headers={"Cache-Control": "no-store"})
+
+        @app.post("/login", include_in_schema=False)
+        async def login(request: Request) -> Response:
+            addr = request.client.host if request.client else "?"
+            if sessions.locked_out(addr):
+                return HTMLResponse(login_page("Too many wrong passwords. Try again in a few "
+                                               "minutes."), status_code=429)
+            body = (await request.body()).decode("utf-8", "replace")
+            given = (parse_qs(body).get("password") or [""])[0]
+            if not password_ok(given, password):
+                sessions.failed(addr)
+                return HTMLResponse(login_page("Wrong password."), status_code=401)
+            sessions.succeeded(addr)
+            https = (request.url.scheme == "https"
+                     or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https")
+            response = RedirectResponse("/", status_code=303)
+            response.set_cookie(SESSION_COOKIE, sessions.create(), max_age=int(sessions.lifetime),
+                                httponly=True, samesite="lax", secure=https, path="/")
+            return response
+
+        @app.post("/logout", include_in_schema=False)
+        def logout(request: Request) -> Response:
+            sessions.end(request.cookies.get(SESSION_COOKIE))
+            response = RedirectResponse("/login", status_code=303)
+            response.delete_cookie(SESSION_COOKIE, path="/")
+            return response
+
     # -- the web UI ------------------------------------------------------------
 
     index_path = os.path.join(static_dir, "index.html") if static_dir else None
@@ -366,6 +457,8 @@ def create_app(
         with open(index_path, encoding="utf-8") as fh:
             html = fh.read()
         meta = f'<meta name="audio2lrc-token" content="{token}">'
+        if sign_in:
+            meta += '<meta name="audio2lrc-sign-out" content="/logout">'
         return HTMLResponse(html.replace("<head>", f"<head>{meta}", 1),
                             headers={"Cache-Control": "no-store"})
 
