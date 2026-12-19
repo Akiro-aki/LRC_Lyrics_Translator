@@ -211,6 +211,38 @@ def test_gemini_parses_fenced_json(monkeypatch):
     assert detected is None
 
 
+@pytest.mark.parametrize("given", [
+    "Gemini 3.5 Flash Lite", "  models/gemini-3.5-flash-lite ", "gemini-3.5-flash-lite",
+])
+def test_gemini_accepts_display_names(monkeypatch, given):
+    from audio2lrc.translate.gemini import GeminiTranslator
+
+    urls: list[str] = []
+
+    def fake_post(url, **k):
+        urls.append(url)
+        return FakeGeminiResponse(payload=_gemini_ok(["hola"]))
+
+    monkeypatch.setattr("audio2lrc.translate.gemini.requests.post", fake_post)
+    GeminiTranslator(api_key="k", model=given).translate(["hi"], None, "es")
+    assert urls[0].endswith("/models/gemini-3.5-flash-lite:generateContent")
+
+
+def test_gemini_bad_request_shows_api_message(monkeypatch):
+    from audio2lrc.translate.gemini import GeminiTranslator
+
+    calls: list[int] = []
+
+    def fake_post(*a, **k):
+        calls.append(1)
+        return FakeGeminiResponse(status=400, payload={"error": {"message": "API key not valid."}})
+
+    monkeypatch.setattr("audio2lrc.translate.gemini.requests.post", fake_post)
+    with pytest.raises(TranslationError, match="API key not valid"):
+        GeminiTranslator(api_key="k").translate(["hi"], None, "es")
+    assert len(calls) == 1
+
+
 def test_gemini_count_mismatch_raises(monkeypatch):
     from audio2lrc.translate.gemini import GeminiTranslator
 
