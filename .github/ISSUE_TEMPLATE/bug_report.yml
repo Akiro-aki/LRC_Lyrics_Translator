@@ -1,0 +1,42 @@
+name: Report a problem
+description: Wrong or missing lyrics, bad romanization or translation, or something that doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: Say what you expected and what you got. For bad romanization, paste the line and how it should read.
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: How do you run audio2lrc?
+      options:
+        - Desktop app on Windows
+        - Desktop app on macOS
+        - Desktop app on Linux
+        - Docker
+        - Command line
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "Desktop: at the bottom of Settings, or in the installer's file name for 0.5.1 and older. Docker: `docker exec audio2lrc audio2lrc --version`. Command line: `audio2lrc --version`."
+      placeholder: 0.6.0
+    validations:
+      required: true
+  - type: input
+    id: song
+    attributes:
+      label: Song title and artist
+      description: If the problem is about a song.
+  - type: textarea
+    id: log
+    attributes:
+      label: Error message or log
+      description: "For Docker: `docker logs --tail 50 audio2lrc`. Remove API keys and anything else private first."
+      render: text

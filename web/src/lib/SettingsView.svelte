@@ -26,6 +26,9 @@
   }
   load()
 
+  let version = $state('')
+  api.health().then((h) => (version = h.version)).catch(() => {})
+
   function move(i: number, by: number) {
     const j = i + by
     if (j < 0 || j >= order.length) return
@@ -160,6 +163,7 @@
       </div>
     </form>
   {/if}
+  {#if version}<p class="help version">audio2lrc {version}</p>{/if}
 </section>
 
 <style>
@@ -168,6 +172,7 @@
   fieldset { border: 0; padding: 0; margin: 0 0 30px; display: flex; flex-direction: column; gap: 10px; }
   legend { font-size: var(--t-lg); font-weight: 650; padding: 0; margin-bottom: 8px; }
   .help { margin: 0; font-size: var(--t-sm); color: var(--ink-soft); max-width: 66ch; }
+  .version { margin-top: 30px; user-select: text; }
   .sources { list-style: none; margin: 4px 0; padding: 0; border-radius: var(--radius-control); background: var(--paper-sunk); }
   .sources li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 6px 10px; }
   .sources li + li { border-top: 1px solid var(--rule); }

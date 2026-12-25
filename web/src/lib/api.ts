@@ -115,6 +115,7 @@ const q = (params: Record<string, string | number | null | undefined>) => {
 }
 
 export const api = {
+  health: () => call<{ version: string }>('GET', '/health'),
   tracks: (p: { status?: Status | null; q?: string; folder_id?: number | null; offset?: number; limit?: number }) =>
     call<{ items: Track[]; total: number; counts: Counts }>('GET', `/tracks${q(p)}`),
   track: (id: number) => call<TrackDetail>('GET', `/tracks/${id}`),
