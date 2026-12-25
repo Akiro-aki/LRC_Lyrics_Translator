@@ -262,6 +262,10 @@ code-signed yet. Windows SmartScreen may ask you to confirm ("More info", then
 "Run anyway"). On macOS, try to open the app once, then go to
 System Settings > Privacy & Security and click "Open Anyway".
 
+When a new version is out, the app shows "Update available" above Settings,
+with a link to the download page. To find out, it asks GitHub once each time
+it starts. You can turn this off in Settings.
+
 **In a browser instead:** the same interface runs from the Python package.
 
 ```bash

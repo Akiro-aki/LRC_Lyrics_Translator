@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { statusLabel, type Counts, type Folder, type Status } from './api'
+  import { api, statusLabel, type Counts, type Folder, type Status } from './api'
   import StatusMark from './StatusMark.svelte'
-  import { inDesktopApp, pickFolder } from './native'
+  import { inDesktopApp, openReleasePage, pickFolder } from './native'
 
   let {
     view = $bindable(),
@@ -30,6 +30,8 @@
   // Show the folder's own name; the full path is in the tooltip.
   const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
   let newPath = $state('')
+  let newVersion = $state<string | null>(null)
+  if (inDesktopApp) api.update().then((u) => (newVersion = u.version)).catch(() => {})
   let addError = $state<string | null>(null)
 
   export async function add() {
@@ -105,6 +107,11 @@
   {#if addError}<p class="error">{addError}</p>{/if}
 
   <div class="bottom">
+    {#if newVersion}
+      <button class="item" title="Open the download page" onclick={openReleasePage}>
+        <span class="name">Update available: {newVersion}</span>
+      </button>
+    {/if}
     <button class="item" class:on={view === 'settings'} aria-current={view === 'settings' ? 'page' : undefined}
       onclick={() => (view = 'settings')}>
       <span class="name">Settings</span>

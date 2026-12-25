@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, sourceName, type Provider, type Settings } from './api'
+  import { inDesktopApp } from './native'
 
   let settings = $state<Settings | null>(null)
   let providers = $state<Provider[]>([])
@@ -140,6 +141,17 @@
         <p class="help">Players that don't support Enhanced LRC show the timing tags as text, so this is off unless you
           know your player handles it. Navidrome 0.63 and newer does.</p>
       </fieldset>
+
+      {#if inDesktopApp}
+        <fieldset>
+          <legend>Updates</legend>
+          <label class="check">
+            <input type="checkbox" bind:checked={settings.check_updates} />
+            Tell me when a new version is out
+          </label>
+          <p class="help">Asks GitHub for the latest version each time the app starts. Nothing is installed for you.</p>
+        </fieldset>
+      {/if}
 
       <div class="savebar">
         <button class="btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
