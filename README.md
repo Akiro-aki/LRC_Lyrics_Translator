@@ -171,4 +171,6 @@ and `VITE_A2LRC_TOKEN=dev pnpm dev` in `web/` for live reload.
 
 ## License
 
-[MIT](LICENSE)
+audio2lrc's source code is under the [MIT license](LICENSE). The desktop
+installers and the Docker image contain GPL libraries, so they are distributed
+under the [GPL, version 3 or later](licenses/BUNDLES.md).
