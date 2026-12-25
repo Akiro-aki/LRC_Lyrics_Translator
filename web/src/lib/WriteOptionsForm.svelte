@@ -55,6 +55,7 @@
     border: 0;
     margin: 0;
     padding: 0;
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -64,5 +65,6 @@
   .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
   .check input { accent-color: var(--cue); }
   .lang { width: 4.5em; margin-left: -8px; }
-  .format { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-soft); }
+  .format { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; color: var(--ink-soft); }
+  .format .field { max-width: 100%; }
 </style>
