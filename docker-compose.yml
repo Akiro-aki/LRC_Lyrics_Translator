@@ -18,11 +18,11 @@ services:
     user: "1000:1000"
     restart: unless-stopped
     environment:
-      # Which lyric sources to ask, best first (all free; see README).
+      # Which lyric sources to ask, best first (all free; see docs/configuration.md).
       LYRICS_PROVIDERS: lrclib,betterlyrics,netease,qqmusic,kugou
       # WATCH_INTERVAL: "60"        # seconds between scans
       # RETRY_AFTER_DAYS: "7"       # look again for songs that had no lyrics
-      # TARGET_LANG: en             # also translate (see README for backends)
+      # TARGET_LANG: en             # also translate (see docs/configuration.md)
       # ROMANIZE: "true"            # add romanized lines (Japanese, Chinese, Korean)
       # TRANSLATION_FORMAT: ttml    # translation as its own layer (Navidrome 0.63+)
       # TRANSLATION_RETRY_HOURS: "1"  # retry a failed translation after this long
