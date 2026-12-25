@@ -138,7 +138,7 @@ audio2lrc-server --open
 - To translate: the lyrics go to the translator you chose.
 - To check for updates: the desktop app asks GitHub for the latest version.
 
-There is no account and no tracking. The desktop app's local server answers
+There is no account and no tracking ([privacy policy](docs/code-signing.md#privacy-policy)). The desktop app's local server answers
 only your own computer.
 
 ## Help and feedback
@@ -174,6 +174,11 @@ and `VITE_A2LRC_TOKEN=dev pnpm dev` in `web/` for live reload.
   parsing/writing, resolution priority rules, LRCLIB caching, LRCLIB-link
   parsing/fetching, theme palettes, batch-translation fallback and the CLI.
 - The detailed design notes are in [audio2lrc-spec.md](audio2lrc-spec.md).
+
+## Code signing policy
+
+The installers are not signed yet. The [code signing policy](docs/code-signing.md)
+says how signing will work and who approves it, and how to uninstall the app.
 
 ## License
 
