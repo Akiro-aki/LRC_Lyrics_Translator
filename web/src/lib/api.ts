@@ -2,6 +2,8 @@
 // token into index.html; every API call sends it back.
 
 export type Status = 'has-lyrics' | 'embedded' | 'missing' | 'error'
+/** What kind of lyrics to list; '' lists every song. */
+export type LyricsKind = '' | Sync | 'translated' | 'untranslated'
 export type Sort = 'artist' | 'artist-desc' | 'lyrics-worst' | 'lyrics-best' | 'translated' | 'untranslated'
 export type Sync = 'word' | 'line' | 'plain'
 
@@ -119,7 +121,7 @@ const q = (params: Record<string, string | number | null | undefined>) => {
 
 export const api = {
   health: () => call<{ version: string }>('GET', '/health'),
-  tracks: (p: { status?: Status | null; q?: string; folder_id?: number | null; subfolder?: string; sort?: Sort; offset?: number; limit?: number }) =>
+  tracks: (p: { status?: Status | null; q?: string; folder_id?: number | null; subfolder?: string; lyrics?: LyricsKind; sort?: Sort; offset?: number; limit?: number }) =>
     call<{ items: Track[]; total: number; counts: Counts }>('GET', `/tracks${q(p)}`),
   track: (id: number) => call<TrackDetail>('GET', `/tracks/${id}`),
   lookup: (id: number) => call<{ alternatives: Alternative[]; error: string | null }>('POST', `/tracks/${id}/lookup`),

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { basename, sourceName, statusLabel, syncLabel, type Sort, type Status, type Track, type WriteOptions } from './api'
+  import { basename, sourceName, statusLabel, syncLabel, type LyricsKind, type Sort, type Status, type Track, type WriteOptions } from './api'
   import StatusMark from './StatusMark.svelte'
   import WriteOptionsForm from './WriteOptionsForm.svelte'
 
@@ -9,6 +9,7 @@
     status,
     missingHere,
     query = $bindable(),
+    lyrics = $bindable(),
     sort = $bindable(),
     selectedId = $bindable(),
     loading,
@@ -24,6 +25,7 @@
     status: Status | null
     missingHere: number
     query: string
+    lyrics: LyricsKind
     sort: Sort
     selectedId: number | null
     loading: boolean
@@ -72,13 +74,13 @@
   <div class="top">
     <input class="field search" type="search" bind:value={query} placeholder="Search songs"
       aria-label="Search songs" />
-    {#if missingHere > 0 && (status === null || status === 'missing')}
+    {#if missingHere > 0 && !lyrics && (status === null || status === 'missing')}
       <button class="btn primary" onclick={() => (batchOpen = !batchOpen)} disabled={busy} aria-expanded={batchOpen}>
         Find lyrics for {missingHere} {missingHere === 1 ? 'song' : 'songs'}
       </button>
     {/if}
   </div>
-  {#if batchOpen}
+  {#if batchOpen && !lyrics}
     <div class="batch">
       <p class="explain">Saves the best lyrics found for each of the {missingHere} songs without lyrics. Songs no
         source knows stay as they are, and you can retry them later.</p>
@@ -97,13 +99,22 @@
       <p>audio2lrc reads the songs' tags, shows which ones have no lyrics, and saves a lyrics file next to each song.</p>
       <button class="btn primary" onclick={onaddfolder}>Add music folder</button>
     </div>
-  {:else if items.length === 0 && !loading}
-    <div class="empty">
-      <p class="lead">{query ? 'No songs match your search.' : status === 'missing' ? 'Every song has lyrics.' : 'No songs here.'}</p>
-    </div>
   {:else}
     <div class="bar">
       <p class="total">{total} {total === 1 ? 'song' : 'songs'}</p>
+      <label class="sort">
+        Show
+        <select class="field" bind:value={lyrics}>
+          <option value="">Everything</option>
+          <option value="word">Word by word</option>
+          <option value="line">Line by line</option>
+          <option value="plain">Plain text</option>
+          <option value="translated">Translated</option>
+          <option value="untranslated">Not translated</option>
+        </select>
+      </label>
+    </div>
+    <div class="bar">
       <label class="sort">
         Sort by
         <select class="field" bind:value={sort}>
@@ -119,23 +130,29 @@
         <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M3.5 10V2M1.5 4l2-2 2 2M8.5 2v8M6.5 8l2 2 2-2" /></svg>
       </button>
     </div>
-    <ul class="rows" role="list" aria-label="Songs">
-      {#each items as t (t.id)}
-        <li>
-          <button id="track-{t.id}" class="row" class:on={selectedId === t.id} onclick={() => { selectedId = t.id; onpick() }}
-            onkeydown={keynav} aria-current={selectedId === t.id ? 'true' : undefined} tabindex={t.id === tabStop ? 0 : -1}>
-            <StatusMark status={t.status} />
-            <span class="main">
-              <span class="title">{t.title ?? basename(t.path)}</span>
-              <span class="sub">{[t.artist, t.album].filter(Boolean).join(', ') || basename(t.path)}</span>
-            </span>
-            <span class="detail">{detail(t)}</span>
-          </button>
-        </li>
-      {/each}
-    </ul>
-    {#if items.length < total}
-      <button class="btn quiet more" onclick={onmore} disabled={loading}>Show more</button>
+    {#if items.length === 0 && !loading}
+      <div class="empty">
+        <p class="lead">{query ? 'No songs match your search.' : lyrics ? 'No songs match this filter.' : status === 'missing' ? 'Every song has lyrics.' : 'No songs here.'}</p>
+      </div>
+    {:else}
+      <ul class="rows" role="list" aria-label="Songs">
+        {#each items as t (t.id)}
+          <li>
+            <button id="track-{t.id}" class="row" class:on={selectedId === t.id} onclick={() => { selectedId = t.id; onpick() }}
+              onkeydown={keynav} aria-current={selectedId === t.id ? 'true' : undefined} tabindex={t.id === tabStop ? 0 : -1}>
+              <StatusMark status={t.status} />
+              <span class="main">
+                <span class="title">{t.title ?? basename(t.path)}</span>
+                <span class="sub">{[t.artist, t.album].filter(Boolean).join(', ') || basename(t.path)}</span>
+              </span>
+              <span class="detail">{detail(t)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      {#if items.length < total}
+        <button class="btn quiet more" onclick={onmore} disabled={loading}>Show more</button>
+      {/if}
     {/if}
   {/if}
 </section>
