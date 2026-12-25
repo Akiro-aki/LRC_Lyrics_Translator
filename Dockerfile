@@ -10,6 +10,9 @@ WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip install . && rm -rf /src
+# The image as a whole is GPL, because pykakasi and mutagen are (licenses/BUNDLES.md).
+LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
+COPY LICENSE licenses/ /usr/share/licenses/audio2lrc/
 
 # Everything the watcher keeps lives in /config: lyrics cache, state, config.toml.
 ENV HOME=/config \
