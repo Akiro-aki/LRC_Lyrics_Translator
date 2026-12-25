@@ -28,7 +28,11 @@ in [GPL-3.0.txt](GPL-3.0.txt). They come without any warranty.
 
 ## Other libraries
 
-The other Python packages, the fonts and the interface library are under
-permissive licenses. The installers carry their license texts in
-`THIRD-PARTY-LICENSES.txt`. In the Docker image, each package's license is in
+Everything else is under licenses that allow this, mostly MIT, Apache-2.0 and
+BSD. A few parts are under the Mozilla Public License 2.0, whose source is on
+[PyPI](https://pypi.org/project/certifi/) and [crates.io](https://crates.io);
+`desktop/src-tauri/Cargo.lock` lists the exact versions of the Rust crates.
+
+The installers carry the license texts of the Python packages, Python itself,
+the Rust crates, the fonts and Svelte in `THIRD-PARTY-LICENSES.txt`. In the Docker image, each package's license is in
 its folder under `/usr/local/lib/python3.12/site-packages`.
