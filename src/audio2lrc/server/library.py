@@ -28,7 +28,8 @@ LYRIC_EXTS = (".ttml", ".elrc", ".lrc")  # the order Navidrome prefers them in
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS folders (
     id INTEGER PRIMARY KEY,
-    path TEXT NOT NULL UNIQUE
+    path TEXT NOT NULL UNIQUE,
+    url TEXT                                    -- network address, e.g. smb://nas/music
 );
 CREATE TABLE IF NOT EXISTS tracks (
     id INTEGER PRIMARY KEY,
@@ -132,6 +133,8 @@ class Library:
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(SCHEMA)
+        if "url" not in [r["name"] for r in self._db.execute("PRAGMA table_info(folders)")]:
+            self._db.execute("ALTER TABLE folders ADD COLUMN url TEXT")  # made before 0.6
         self._lock = threading.RLock()
 
     def close(self) -> None:
@@ -143,20 +146,22 @@ class Library:
     def folders(self) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT f.id, f.path, COUNT(t.id) AS tracks, "
+                "SELECT f.id, f.path, f.url, COUNT(t.id) AS tracks, "
                 "SUM(t.status = 'missing') AS missing "
                 "FROM folders f LEFT JOIN tracks t ON t.folder_id = f.id "
                 "GROUP BY f.id ORDER BY f.path"
             ).fetchall()
-        return [{"id": r["id"], "path": r["path"], "tracks": r["tracks"] or 0,
+        return [{"id": r["id"], "path": r["path"], "url": r["url"], "tracks": r["tracks"] or 0,
                  "missing": r["missing"] or 0} for r in rows]
 
-    def add_folder(self, path: str) -> dict[str, Any]:
+    def add_folder(self, path: str, url: str | None = None) -> dict[str, Any]:
         path = os.path.abspath(os.path.expanduser(path))
         if not os.path.isdir(path):
             raise ValueError(f"not a folder: {path}")
         with self._lock, self._db:
-            self._db.execute("INSERT OR IGNORE INTO folders(path) VALUES (?)", (path,))
+            self._db.execute(
+                "INSERT INTO folders(path, url) VALUES (?, ?) "
+                "ON CONFLICT(path) DO UPDATE SET url = COALESCE(excluded.url, url)", (path, url))
             row = self._db.execute("SELECT id, path FROM folders WHERE path = ?", (path,)).fetchone()
         return {"id": row["id"], "path": row["path"]}
 
@@ -343,6 +348,8 @@ class Library:
                     batch = 0
                 if progress:
                     progress(state)
+            if not os.path.isdir(folder["path"]):
+                continue  # disconnected during the scan: its songs are not gone
             present = set(files)
             gone = [p for p in known if p not in present]
             with self._lock, self._db:

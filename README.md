@@ -240,6 +240,13 @@ The link box validates the LRCLIB URL instead of offering autocomplete.
 
 The desktop app shows your music folders as a library. It lists which songs
 have lyrics, which only have lyrics inside the audio file, and which have none.
+
+**Add network folder** opens a music folder on another computer or a NAS. Type
+its address, such as `smb://nas/music`. Your system connects and asks for the
+password; audio2lrc never sees it. On Linux, `sftp://`, `dav://` and `davs://`
+work too, and GVfs must be installed (GNOME, Cinnamon and Xfce normally include
+it). After a restart, **Rescan** reconnects the folder.
+
 For any song you can:
 
 - **Find lyrics**: every source is asked at once, and you compare the versions

@@ -32,6 +32,7 @@ from audio2lrc.lrc.parser import looks_synced, parse_lrc
 from audio2lrc.lrc.ttml import TTMLError, parse_ttml
 from audio2lrc.models import ResolvedLyrics, TrackMetadata, LyricLine
 from audio2lrc.providers.registry import DEFAULT_ORDER, build_providers, max_sync
+from audio2lrc.server import network
 from audio2lrc.server.jobs import Job, JobManager
 from audio2lrc.server.library import STATUSES, Library, read_lyrics_file
 from audio2lrc.settings import Settings, SettingsError, save_config
@@ -193,10 +194,25 @@ def create_app(
             def progress(p) -> None:
                 job.total, job.done, job.ok = p.total, p.done, p.changed
                 job.current = p.current
+            unreachable = []
+            for folder in library.folders():
+                if not folder["url"] or folder_id not in (None, folder["id"]) \
+                        or os.path.isdir(folder["path"]):
+                    continue
+                job.current = folder["url"]
+                try:
+                    # shortcut: assumes the system reconnects at the same path; if it
+                    # doesn't, the folder must be added again.
+                    if network.connect(folder["url"], job.cancel) != folder["path"]:
+                        unreachable.append(f"{folder['url']} moved; remove it and add it again")
+                except ValueError as exc:
+                    unreachable.append(str(exc))
             result = library.scan(folder_id, progress, job.cancel)
             job.total, job.done, job.ok = result.total, result.done, result.changed
             job.note(f"scanned {result.total} songs, {result.changed} new or changed, "
                      f"{result.removed} removed")
+            if unreachable and not job.cancel.is_set():
+                raise ConnectionError("; ".join(unreachable))
         return jobs.submit("scan", work)
 
     @app.get("/api/folders")
@@ -206,7 +222,8 @@ def create_app(
     @app.post("/api/folders")
     def add_folder(body: FolderIn) -> dict[str, Any]:
         try:
-            folder = library.add_folder(body.path)
+            url = network.parse_address(body.path)
+            folder = library.add_folder(network.connect(url) if url else body.path, url)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         job = start_scan(folder["id"])

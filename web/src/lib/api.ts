@@ -36,7 +36,7 @@ export interface Alternative {
   lines: Line[]
 }
 
-export interface Folder { id: number; path: string; tracks: number; missing: number }
+export interface Folder { id: number; path: string; url: string | null; tracks: number; missing: number }
 export type Counts = Record<Status | 'all', number>
 
 export interface Job {
