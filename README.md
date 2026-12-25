@@ -13,7 +13,7 @@ No manual song-name entry — everything comes from the file itself.
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![CI](https://github.com/akiro/audio2lrc/actions/workflows/ci.yml/badge.svg)](https://github.com/akiro/audio2lrc/actions/workflows/ci.yml)
+[![CI](https://github.com/Akiro-aki/LRC_Lyrics_Translator/actions/workflows/ci.yml/badge.svg)](https://github.com/Akiro-aki/LRC_Lyrics_Translator/actions/workflows/ci.yml)
 
 ---
 
@@ -36,7 +36,7 @@ The resulting `.lrc` (works in any player that supports synced lyrics):
 #X-TRANSLATED-FROM: ja
 #X-TARGET-LANG: en
 [00:12.34]沈むように溶けてゆくように
-[00:12.34]Shizumu youni tokete yuku youni
+[00:12.34]shizumu youni toke teyukuyouni
 [00:12.34]As if sinking, as if melting away
 ```
 
@@ -259,8 +259,8 @@ lyrics; it does not play music.
 `.msi` or `-setup.exe` (Windows), `.dmg` (macOS), `.deb`, `.rpm` or `.AppImage`
 (Linux). Python is bundled; nothing else is needed. The installers are not
 code-signed yet. Windows SmartScreen may ask you to confirm ("More info", then
-"Run anyway"). On macOS, open the app the first time with right-click, then
-Open.
+"Run anyway"). On macOS, try to open the app once, then go to
+System Settings > Privacy & Security and click "Open Anyway".
 
 **In a browser instead:** the same interface runs from the Python package.
 
@@ -758,7 +758,7 @@ error.
 ## Contributing
 
 ```bash
-git clone https://github.com/akiro/audio2lrc.git
+git clone https://github.com/Akiro-aki/LRC_Lyrics_Translator.git audio2lrc
 cd audio2lrc
 uv sync --extra dev
 uv run pytest           # full test suite
