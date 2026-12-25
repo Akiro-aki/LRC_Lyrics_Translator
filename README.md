@@ -48,7 +48,7 @@ The resulting `.lrc` (works in any player that supports synced lyrics):
 - **Word-by-word timing**: Better Lyrics TTML and Enhanced LRC are read with per-word timing, and can be written as Enhanced LRC (`--word-timing`)
 - **Verified matches** — every result is checked against the file's title, artist and duration; live/remix/karaoke/cover versions and lyrics for a different cut are rejected
 - **Translation** — Google (free, no key), LibreTranslate, Gemini, or any OpenAI-compatible API
-- **Romanization** — romaji for Japanese, pinyin for Chinese
+- **Romanization** — romaji for Japanese, pinyin for Chinese, Revised Romanization for Korean
 - **Batch mode** — process a whole music library in one command (`--recursive`)
 - **Desktop app**: browse your music library, see which songs have no lyrics, compare versions from every source and pick one, add a translation, all in a window ([details](#desktop-app))
 - **Docker watcher for music servers**: watches a music folder and writes `.lrc` files next to new songs, for Navidrome 0.63+ and other players that read `.lrc` sidecars ([details](#docker-lyrics-for-a-music-server-navidrome))
@@ -252,7 +252,7 @@ For any song you can:
 - **Find lyrics**: every source is asked at once, and you compare the versions
   side by side (word by word, line by line or plain text, and how well each
   matches the song) before saving one;
-- add a **translation** and **romaji / pinyin**, saved as an `.lrc` with extra
+- add a **translation** and **romanization** (Japanese, Chinese, Korean), saved as an `.lrc` with extra
   lines or as a `.ttml` with separate layers (Navidrome 0.63+);
 - **paste lyrics** you already have (LRC, Enhanced LRC or TTML).
 
@@ -268,6 +268,10 @@ lyrics; it does not play music.
 code-signed yet. Windows SmartScreen may ask you to confirm ("More info", then
 "Run anyway"). On macOS, try to open the app once, then go to
 System Settings > Privacy & Security and click "Open Anyway".
+
+When a new version is out, the app shows "Update available" above Settings,
+with a link to the download page. To find out, it asks GitHub once each time
+it starts. You can turn this off in Settings.
 
 **In a browser instead:** the same interface runs from the Python package.
 
@@ -368,7 +372,7 @@ Lyrics files audio2lrc didn't write are still left alone unless you add
 | `WATCH_DELAY` | `0.5` | Pause between songs, to go easy on the free APIs |
 | `OVERWRITE_LRC` | `false` | Replace existing `.lrc` files |
 | `TARGET_LANG` | | Also translate into this language (backend: `TRANSLATOR_BACKEND`) |
-| `ROMANIZE` | `false` | Add romaji/pinyin lines |
+| `ROMANIZE` | `false` | Add romanized lines (Japanese, Chinese, Korean) |
 | `TRANSLATION_FORMAT` | `lrc` | `lrc` (stacked lines) or `ttml` (separate layers, Navidrome 0.63+) |
 | `TRANSLATION_RETRY_HOURS` | `1` | Try a song again this long after its translation failed |
 | `LRC_WORD_TIMING` | `false` | Write Enhanced LRC word timing (Navidrome 0.63+ reads it) |
@@ -441,7 +445,7 @@ equals the target, translation is skipped and a note is written to the output
 instead of silently no-op'ing.
 
 ### `--romanize`
-Adds a transliteration line (e.g. romaji for Japanese, pinyin for Chinese)
+Adds a transliteration line (romaji for Japanese, pinyin for Chinese, Revised Romanization for Korean)
 between the original and the translation:
 
 ```
@@ -452,7 +456,8 @@ between the original and the translation:
 
 Uses `pykakasi` (Japanese) and `pypinyin` (Chinese), which are installed with
 the app. Japanese romanization downloads pykakasi's dictionary once on first
-use (needs network that one time).
+use (needs network that one time). Korean needs no extra package. It follows
+the pronunciation, so `입니다` becomes `imnida`.
 
 ### `--out PATH`
 Custom output path. Default: `{audio-filename}.lrc` next to the source.

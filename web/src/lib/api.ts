@@ -70,6 +70,7 @@ export type Settings = Record<string, unknown> & {
   translator_backend: string
   word_timing: boolean
   min_confidence: number | null
+  check_updates: boolean
 }
 
 const token =
@@ -122,6 +123,7 @@ export const api = {
     call<Track>('POST', `/tracks/${id}/apply`, { index, options }),
   manual: (id: number, text: string, options: WriteOptions) =>
     call<Track>('POST', `/tracks/${id}/manual`, { text, options }),
+  update: () => call<{ version: string | null }>('GET', '/update'),
   folders: () => call<Folder[]>('GET', '/folders'),
   addFolder: (path: string) => call<Folder & { job: Job }>('POST', '/folders', { path }),
   removeFolder: (id: number) => call<{ ok: boolean }>('DELETE', `/folders/${id}`),

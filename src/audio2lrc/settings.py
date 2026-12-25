@@ -89,6 +89,9 @@ class Settings(BaseModel):
     # TUI
     theme: str | None = None
 
+    # Desktop app
+    check_updates: bool = True  # ask GitHub for the latest release at start
+
     @field_validator("lyrics_provider", "translator_backend", mode="before")
     @classmethod
     def _lower(cls, value: Any) -> Any:

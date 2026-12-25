@@ -403,3 +403,28 @@ def test_romanize_chinese_song_with_one_japanese_line_stays_pinyin():
 
 def test_romanize_middle_dot_is_not_japanese():
     assert romanize_lines(["你・好"])[0].startswith("ni")
+
+
+@pytest.mark.parametrize("korean, expected", [
+    ("사랑해요", "saranghaeyo"),
+    ("옷이", "osi"), ("밖에", "bakke"), ("없어", "eopseo"), ("앉아", "anja"),  # final moves on
+    ("영원히", "yeongwonhi"), ("강아지", "gangaji"),
+    ("같이", "gachi"), ("해돋이", "haedoji"), ("붙여", "buchyeo"), ("닫혀", "dachyeo"),
+    ("좋아해", "joahae"), ("괜찮아", "gwaenchana"), ("싫어", "sireo"),  # silent h
+    ("좋고", "joko"), ("그렇지", "geureochi"), ("많다", "manta"), ("좋소", "joso"),
+    ("못해", "motae"), ("잡혀", "japyeo"), ("어떻게", "eotteoke"),
+    ("입니다", "imnida"), ("있는", "inneun"), ("없는", "eomneun"), ("한국말", "hangungmal"),
+    ("놓는", "nonneun"), ("많네", "manne"),
+    ("신라", "silla"), ("설날", "seollal"), ("종로", "jongno"), ("독립", "dongnip"),
+    ("왕십리", "wangsimni"), ("몰라", "molla"),
+    ("값", "gap"), ("닭", "dak"), ("삶", "sam"), ("여덟", "yeodeol"), ("읽고", "ilgo"), ("꽃", "kkot"),
+    ("밤하늘의 별", "bamhaneurui byeol"),
+    ("Oh my 너를, baby!", "Oh my neoreul, baby!"),
+    ("ㅋㅋ", "ㅋㅋ"),
+])
+def test_romanize_korean(korean, expected):
+    assert romanize_lines([korean]) == [expected]
+
+
+def test_romanize_korean_and_japanese_in_one_song():
+    assert romanize_lines(["사랑해", "夜に", "東京"]) == ["saranghae", "yoru ni", "toukyou"]

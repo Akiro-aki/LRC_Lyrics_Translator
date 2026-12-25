@@ -31,7 +31,7 @@
   />
   <label class="check">
     <input type="checkbox" bind:checked={options.romanize} />
-    Add romaji / pinyin
+    Add romanization
   </label>
   {#if layered}
     <label class="format">
