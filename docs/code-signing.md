@@ -31,7 +31,6 @@ In Docker, songs are looked up automatically, because that is its purpose.
 ## Uninstall
 
 - **Windows:** Settings > Apps > Installed apps > audio2lrc > Uninstall.
-- **macOS:** move audio2lrc from Applications to the Trash.
 - **Linux:** remove the `audio2lrc` package with your package manager, or
   delete the AppImage.
 

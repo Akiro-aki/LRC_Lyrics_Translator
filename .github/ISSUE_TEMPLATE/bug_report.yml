@@ -15,7 +15,6 @@ body:
       label: How do you run audio2lrc?
       options:
         - Desktop app on Windows
-        - Desktop app on macOS
         - Desktop app on Linux
         - Docker
         - Command line

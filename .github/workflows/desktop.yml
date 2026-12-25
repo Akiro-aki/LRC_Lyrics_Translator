@@ -1,7 +1,7 @@
 name: Desktop app
 
-# Builds the Tauri desktop app with its bundled server for Linux, Windows and
-# macOS. On a v* tag the installers are attached to that GitHub release.
+# Builds the Tauri desktop app with its bundled server for Linux and
+# Windows. On a v* tag the installers are attached to that GitHub release.
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +69,6 @@ jobs:
             desktop/src-tauri/target/release/bundle/appimage/*.AppImage
             desktop/src-tauri/target/release/bundle/msi/*.msi
             desktop/src-tauri/target/release/bundle/nsis/*.exe
-            desktop/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
       - name: Attach installers to the release
@@ -79,7 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(desktop/src-tauri/target/release/bundle/{deb/*.deb,rpm/*.rpm,appimage/*.AppImage,msi/*.msi,nsis/*.exe,dmg/*.dmg})
+          files=(desktop/src-tauri/target/release/bundle/{deb/*.deb,rpm/*.rpm,appimage/*.AppImage,msi/*.msi,nsis/*.exe})
           # The release may be created a moment after the tag is pushed.
           for i in 1 2 3 4 5 6 7 8 9 10; do
             gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break
