@@ -92,6 +92,8 @@ def third_party_licenses() -> str:
             Path(f.locate()).read_text(encoding="utf-8", errors="replace")
             for f in dist.files or [] if f.name.upper().startswith(LICENSE_NAMES)]
         for name, dist in found.items()}
+    legal = ROOT / "licenses" / "SudachiDict-LEGAL.txt"  # missing from its PyPI package
+    texts["UniDic, in sudachidict-small (Python)"] = [legal.read_text(encoding="utf-8")]
     python = [p for p in (Path(sysconfig.get_path("stdlib")), Path(sys.base_prefix))
               if (p / "LICENSE.txt").exists()]
     texts[f"Python {sys.version.split()[0]}"] = license_texts(python[0]) if python else []
@@ -127,7 +129,9 @@ def main() -> int:
         "--workpath", str(work / "build"),
         "--specpath", str(work),
         "--collect-data", "audio2lrc",
-        "--collect-data", "pykakasi",
+        "--collect-data", "sudachipy",
+        "--collect-data", "sudachidict_small",
+        "--hidden-import", "sudachidict_small",  # loaded by name at run time
         "--collect-data", "pypinyin",
         "--collect-data", "langdetect",
         "--collect-submodules", "uvicorn",

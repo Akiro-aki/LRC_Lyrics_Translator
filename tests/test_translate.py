@@ -8,6 +8,7 @@ from audio2lrc.models import TranslationError
 from audio2lrc.translate.base import translate_batched
 from audio2lrc.translate.google import GoogleTranslator
 from audio2lrc.translate.libretranslate import LibreTranslateTranslator
+from audio2lrc.translate.japanese import spell_kana
 from audio2lrc.translate.romanize import romanize_lines
 
 LINES = ["first line", "[Chorus]", "", "second line"]
@@ -384,12 +385,36 @@ def test_romanize_chinese():
 
 
 def test_romanize_japanese_puts_spaces_between_words():
-    assert romanize_lines(["二人だけの空"]) == ["futari dakeno sora"]
+    assert romanize_lines(["二人だけの空"]) == ["futari dake no sora"]
 
 
 def test_romanize_japanese_keeps_punctuation_attached():
     out = romanize_lines(["「さよなら」だけだった", "ずっと…ねぇ!", "I love you なんて 言えない"])
-    assert out == ["(sayonara) dakedatta", "zutto… nee!", "I love you nante ie nai"]
+    assert out == ["(sayonara) dake datta", "zutto… nee!", "I love you nante ienai"]
+
+
+@pytest.mark.parametrize("japanese, expected", [
+    ("君は僕の光", "kimi wa boku no hikari"),
+    ("私は今日も歌っている", "watashi wa kyou mo utatte iru"),
+    ("明日へ走り出す", "ashita e hashiridasu"),
+    ("夢を見ていた", "yume o mite ita"),
+    ("愛してるって言って", "aishiteru tte itte"),
+    ("何も怖くない", "nani mo kowakunai"),
+    ("世界中の誰よりも", "sekaijuu no dare yori mo"),
+    ("電車に揺られながら", "densha ni yurarenagara"),
+    ("コーヒーとチョコレート", "koohii to chokoreeto"),
+])
+def test_romanize_japanese(japanese, expected):
+    assert romanize_lines([japanese]) == [expected]
+
+
+@pytest.mark.parametrize("kana, expected", [
+    ("シャツ", "shatsu"), ("きゃりー", "kyarii"), ("まっちゃ", "matcha"), ("ファイト", "faito"),
+    ("ティー", "tii"), ("チェック", "chekku"), ("ウィンク", "winku"), ("ヴァイオリン", "vaiorin"),
+    ("ツァー", "tsaa"), ("あっ", "a"), ("ー", ""),
+])
+def test_spell_kana(kana, expected):
+    assert spell_kana(kana) == expected
 
 
 def test_romanize_kanji_only_line_in_japanese_song_is_not_pinyin():

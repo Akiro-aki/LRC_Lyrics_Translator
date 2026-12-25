@@ -260,6 +260,11 @@ def test_romanised_artist_matches_kana_alias():
     assert m.confidence > 0.9
 
 
+def test_japanese_artist_matches_romaji_with_the_names_swapped():
+    meta = TrackMetadata(title="First Love", artist="Hikaru Utada", duration=257.0)
+    assert score_candidate(cand(title="First Love", artists=["宇多田ヒカル"], duration=257.0), meta).confidence > 0.9
+
+
 def test_cross_script_artist_accepted_only_with_tight_title_and_duration():
     meta = TrackMetadata(title="IRIS OUT", artist="Kenshi Yonezu", duration=151.6)
     tight = score_candidate(cand(title="IRIS OUT", artists=["米津玄師"], duration=151.0), meta)

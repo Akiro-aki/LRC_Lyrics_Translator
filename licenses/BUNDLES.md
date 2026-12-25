@@ -2,12 +2,11 @@
 
 audio2lrc's own source code is under the [MIT license](../LICENSE).
 
-The desktop installers and the Docker image also contain libraries that are
+The desktop installers and the Docker image also contain a library that is
 under the GNU General Public License:
 
 | Library | Used for | License |
 | --- | --- | --- |
-| [pykakasi](https://pypi.org/project/pykakasi/) | Japanese romanization | GPL-3.0-or-later |
 | [mutagen](https://pypi.org/project/mutagen/) | reading song tags | GPL-2.0-or-later |
 
 For that reason, the installers and the Docker image as a whole are distributed
@@ -27,6 +26,9 @@ in [GPL-3.0.txt](GPL-3.0.txt). They come without any warranty.
   ```
 
 ## Other libraries
+
+The Japanese dictionary (SudachiDict) is under Apache-2.0 and contains a part of
+UniDic; its notices are in [SudachiDict-LEGAL.txt](SudachiDict-LEGAL.txt).
 
 Everything else is under licenses that allow this, mostly MIT, Apache-2.0 and
 BSD. A few parts are under the Mozilla Public License 2.0, whose source is on
