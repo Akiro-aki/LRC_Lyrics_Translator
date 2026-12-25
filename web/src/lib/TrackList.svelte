@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { basename, sourceName, statusLabel, syncLabel, type Status, type Track, type WriteOptions } from './api'
+  import { basename, sourceName, statusLabel, syncLabel, type Sort, type Status, type Track, type WriteOptions } from './api'
   import StatusMark from './StatusMark.svelte'
   import WriteOptionsForm from './WriteOptionsForm.svelte'
 
@@ -9,6 +9,7 @@
     status,
     missingHere,
     query = $bindable(),
+    sort = $bindable(),
     selectedId = $bindable(),
     loading,
     busy,
@@ -22,6 +23,7 @@
     status: Status | null
     missingHere: number
     query: string
+    sort: Sort
     selectedId: number | null
     loading: boolean
     busy: boolean
@@ -89,7 +91,19 @@
       <p class="lead">{query ? 'No songs match your search.' : status === 'missing' ? 'Every song has lyrics.' : 'No songs here.'}</p>
     </div>
   {:else}
-    <p class="total">{total} {total === 1 ? 'song' : 'songs'}</p>
+    <div class="bar">
+      <p class="total">{total} {total === 1 ? 'song' : 'songs'}</p>
+      <label class="sort">
+        Sort by
+        <select class="field" bind:value={sort}>
+          <option value="artist">Artist</option>
+          <option value="lyrics-worst">No lyrics first</option>
+          <option value="lyrics-best">Best synced first</option>
+          <option value="translated">Translated first</option>
+          <option value="untranslated">Not translated first</option>
+        </select>
+      </label>
+    </div>
     <ul class="rows" role="listbox" aria-label="Songs" tabindex="-1" onkeydown={keynav}>
       {#each items as t (t.id)}
         <li role="option" aria-selected={selectedId === t.id}>
@@ -131,7 +145,10 @@
   }
   .batch-actions { display: flex; gap: 6px; }
   .explain { margin: 0; font-size: var(--t-sm); color: var(--ink-soft); }
-  .total { margin: 4px 20px 6px; font-size: var(--t-sm); color: var(--ink-faint); }
+  .bar { display: flex; align-items: center; gap: 12px; margin: 0 16px 6px 20px; font-size: var(--t-sm); color: var(--ink-soft); }
+  .total { margin: 0; flex: none; }
+  .sort { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; white-space: nowrap; }
+  .sort .field { padding: 3px 6px; font-size: var(--t-sm); min-width: 0; text-overflow: ellipsis; }
   .rows { list-style: none; margin: 0; padding: 0 8px 12px; overflow: auto; flex: 1; outline: none; }
   .row {
     appearance: none;

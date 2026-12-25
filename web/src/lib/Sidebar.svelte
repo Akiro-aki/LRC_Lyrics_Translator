@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, statusLabel, type Counts, type Folder, type Status } from './api'
+  import { api, statusLabel, type Counts, type Folder, type Status, type Subfolder } from './api'
   import StatusMark from './StatusMark.svelte'
   import { inDesktopApp, openReleasePage, pickFolder } from './native'
 
@@ -8,8 +8,11 @@
     status = $bindable(),
     typing = $bindable(false),
     folderId = $bindable(),
+    subfolder = $bindable(),
     counts,
     folders,
+    trees,
+    onopenfolder,
     onaddfolder,
     onremovefolder,
     onrescan,
@@ -18,8 +21,11 @@
     status: Status | null
     typing?: boolean
     folderId: number | null
+    subfolder: string
     counts: Counts | null
     folders: Folder[]
+    trees: Record<number, Subfolder[]>
+    onopenfolder: (id: number) => Promise<void>
     onaddfolder: (path: string) => Promise<void>
     onremovefolder: (id: number) => void
     onrescan: () => void
@@ -31,6 +37,26 @@
   const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
   // A network folder's local path is long and system-made, so show its address.
   const folderPath = (folder: Folder) => (folder.url ? decodeURIComponent(folder.url) : folder.path)
+  // Which folders are open, as "id" or "id/sub/folder".
+  let open = $state<Record<string, boolean>>({})
+  function toggle(id: number, path = '') {
+    const key = path ? `${id}/${path}` : `${id}`
+    open[key] = !open[key]
+    if (!path && open[key]) onopenfolder(id).catch(() => (open[key] = false))
+  }
+  // A subfolder shows when every folder above it is open.
+  const shown = (id: number) => (trees[id] ?? []).filter((s) => {
+    const parts = [`${id}`, ...s.path.split('/')]
+    return parts.slice(0, -1).every((_, i) => open[parts.slice(0, i + 1).join('/')])
+  })
+  const hasInside = (id: number, path: string) => trees[id].some((s) => s.path.startsWith(path + '/'))
+  function choose(id: number, path = '') {
+    view = 'library'
+    const again = folderId === id && subfolder === path
+    folderId = again ? null : id
+    subfolder = again ? '' : path
+  }
+
   let newPath = $state('')
   let connecting = $state(false)
   let newVersion = $state<string | null>(null)
@@ -62,6 +88,14 @@
   }
 </script>
 
+{#snippet twist(id: number, path: string, name: string)}
+  {@const isOpen = !!open[path ? `${id}/${path}` : `${id}`]}
+  <button class="twist" class:open={isOpen} aria-expanded={isOpen} aria-label="Folders in {name}"
+    onclick={() => toggle(id, path)}>
+    <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg>
+  </button>
+{/snippet}
+
 <nav class="side" aria-label="Library">
   <h1 class="app">audio2lrc</h1>
 
@@ -83,17 +117,31 @@
   </ul>
 
   <h2 class="group">Music folders</h2>
-  <ul class="list" role="list">
+  <ul class="list folders" class:tall={Object.values(open).some(Boolean)} role="list">
     {#each folders as folder (folder.id)}
-      <li class="folder" class:on={folderId === folder.id}>
-        <button class="item" onclick={() => { view = 'library'; folderId = folderId === folder.id ? null : folder.id }}
-          title={folderPath(folder)}>
+      <li class="folder" class:on={view === 'library' && folderId === folder.id && !subfolder}>
+        {@render twist(folder.id, '', folderName(folderPath(folder)))}
+        <button class="item" onclick={() => choose(folder.id)} title={folderPath(folder)}
+          aria-current={view === 'library' && folderId === folder.id && !subfolder ? 'page' : undefined}>
           <span class="name">{folderName(folderPath(folder))}</span>
           <span class="count mono">{folder.tracks}</span>
         </button>
         <button class="remove" title="Stop watching {folderPath(folder)}" aria-label="Remove {folderPath(folder)}"
           onclick={() => onremovefolder(folder.id)}>×</button>
       </li>
+      {#each shown(folder.id) as sub (sub.path)}
+        {@const names = sub.path.split('/')}
+        {@const on = view === 'library' && folderId === folder.id && subfolder === sub.path}
+        <li class="folder" class:on style:padding-left="{Math.min(names.length, 6) * 12}px">
+          {#if hasInside(folder.id, sub.path)}{@render twist(folder.id, sub.path, names[names.length - 1])}
+          {:else}<span class="twist" aria-hidden="true"></span>{/if}
+          <button class="item" onclick={() => choose(folder.id, sub.path)} title={sub.path}
+            aria-current={on ? 'page' : undefined}>
+            <span class="name">{names[names.length - 1]}</span>
+            <span class="count mono">{sub.tracks}</span>
+          </button>
+        </li>
+      {/each}
     {/each}
   </ul>
   {#if typing}
@@ -175,6 +223,17 @@
   .count { font-size: var(--t-sm); color: var(--ink-faint); }
   .folder { display: flex; align-items: center; }
   .folder .item { flex: 1; width: auto; min-width: 0; }
+  .folder .item { padding-left: 4px; }
+  /* A long tree scrolls by itself, so the buttons below it stay in reach. */
+  .folders.tall { flex: 0 1 auto; min-height: 96px; overflow: auto; }
+  .twist {
+    appearance: none; border: 0; padding: 0; background: transparent; color: var(--ink-soft);
+    width: 20px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px;
+  }
+  button.twist { cursor: pointer; }
+  button.twist:hover { color: var(--ink); background: var(--paper); }
+  .twist path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .twist.open svg { transform: rotate(90deg); }
   .remove {
     appearance: none; border: 0; background: transparent; color: var(--ink-faint);
     width: 24px; height: 24px; border-radius: 4px; cursor: pointer; font-size: 1rem;

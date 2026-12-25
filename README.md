@@ -68,6 +68,12 @@ Then add your music folder:
 3. Tick **Translate to** and **Add romanization** before you save.
 4. **Find lyrics for N songs** does the rest of your library in the background.
 
+**Browse by folder:** click the arrow next to a music folder to see the folders
+inside it. Choosing one limits the list, the search and **Find lyrics** to it.
+
+**Sort by** lists songs by artist, by their lyrics (none, plain text, synced), or
+by whether audio2lrc has translated them.
+
 **Music on a NAS or another computer:** click **Add network folder** and type
 its address, such as `smb://nas/music`. Your system connects and asks for the
 password; audio2lrc never sees it. After a restart, **Rescan** reconnects the

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from conftest import SYNCED_LRC, _minimal_mp3_bytes, tag_mp3  # noqa: E402
 
+from audio2lrc.core import ProcessResult  # noqa: E402
 from audio2lrc.lrc.writer import render_lrc  # noqa: E402
 from audio2lrc.models import LyricLine, ResolvedLyrics, TrackMetadata, Word  # noqa: E402
 from audio2lrc.server.app import create_app  # noqa: E402
@@ -99,6 +100,56 @@ def test_filters_and_search(library, music):
     assert [t["title"] for t in library.tracks(status="missing")[0]] == ["Missing"]
     assert {t["title"] for t in library.tracks(query="other")[0]} == {"User", "Ours"}
     assert library.tracks(limit=1)[1] == 4 and len(library.tracks(limit=1)[0]) == 1
+
+
+def test_subfolders_are_counted_and_filter_the_songs(client, library, music):
+    song(music, "A/Live 100%/05 Deep.mp3", title="Deep", artist="Artist")
+    song(music, "A/Live 100x/06 Near.mp3", title="Near", artist="Artist")
+    song(music, "AB/07 Other.mp3", title="Not in A", artist="Artist")
+    song(music, "08 Top.mp3", title="Top", artist="Artist")
+    folder = library.add_folder(str(music))["id"]
+    library.scan()
+    assert client.get(f"/api/folders/{folder}/subfolders").json() == [
+        {"path": "A", "tracks": 4, "missing": 3},
+        {"path": "A/Live 100%", "tracks": 1, "missing": 1},
+        {"path": "A/Live 100x", "tracks": 1, "missing": 1},
+        {"path": "AB", "tracks": 1, "missing": 1},
+        {"path": "B", "tracks": 2, "missing": 0},
+    ]
+    titles = lambda sub: {t["title"] for t in client.get(  # noqa: E731
+        "/api/tracks", params={"folder_id": folder, "subfolder": sub}).json()["items"]}
+    assert titles("A") == {"Missing", "Embedded", "Deep", "Near"}
+    assert titles("A/Live 100%") == {"Deep"}
+    assert client.get("/api/tracks", params={"subfolder": "A"}).status_code == 422
+
+
+def test_batch_stays_inside_the_chosen_subfolder(client, library, music, monkeypatch):
+    song(music, "C/05 Elsewhere.mp3", title="Elsewhere", artist="Artist")
+    folder = library.add_folder(str(music))["id"]
+    library.scan()
+    seen = []
+    monkeypatch.setattr("audio2lrc.server.app.process_file", lambda path, options: seen.append(
+        os.path.basename(path)) or ProcessResult(ok=False, input=path, error="none"))
+    job = client.post("/api/batch", json={"status": "missing", "folder_id": folder, "subfolder": "A"}).json()
+    done = wait_job(client, job["id"])
+    assert (done["state"], done["total"]) == ("done", 1) and seen == ["01 Missing.mp3"]
+    assert client.post("/api/batch", json={"status": "missing", "subfolder": "A"}).status_code == 422
+
+
+def test_sort_by_lyrics_and_translation(client, library, music):
+    song(music, "C/05 Plain.mp3", title="Plain", artist="Zed").with_suffix(".lrc").write_text("just words\n")
+    song(music, "C/06 Words.mp3", title="Words", artist="Zed").with_suffix(".lrc").write_text(
+        "[00:01.00]<00:01.00>two <00:02.00>words\n")
+    (music / "C" / "07 Broken.mp3").write_bytes(b"not audio")
+    library.add_folder(str(music))
+    library.scan()
+    titles = lambda sort: [t["title"] for t in client.get(  # noqa: E731
+        "/api/tracks", params={"sort": sort}).json()["items"]]
+    assert titles("lyrics-worst") == ["Missing", "Plain", "Embedded", "User", "Ours", "Words", None]
+    assert titles("lyrics-best") == ["Words", "User", "Ours", "Embedded", "Plain", "Missing", None]
+    assert titles("translated")[0] == "Ours"
+    assert titles("untranslated")[0] == "Words" and titles("untranslated")[-2:] == ["Ours", None]
+    assert client.get("/api/tracks", params={"sort": "path; DROP"}).status_code == 422
 
 
 def test_bad_folder_and_folder_removal(library, music, tmp_path):
