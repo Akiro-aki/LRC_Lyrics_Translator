@@ -2,9 +2,9 @@
 //!
 //! It starts the bundled lyrics server (a sidecar), waits for its
 //! "AUDIO2LRC_READY <url>" line, and then shows the library UI that the
-//! server hosts on 127.0.0.1. The UI page is allowed exactly two native
-//! calls (the folder picker and "show in folder"), and only from the
-//! server's own address.
+//! server hosts on 127.0.0.1. The UI page is allowed exactly three
+//! native calls (the folder picker, "show in folder" and opening the download
+//! page), and only from the server's own address.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -17,6 +17,7 @@ use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 const READY: &str = "AUDIO2LRC_READY ";
+const RELEASE_PAGE: &str = "https://github.com/Akiro-aki/audio2lrc/releases/latest";
 const STDERR_KEEP: usize = 4000;
 
 #[derive(Default)]
@@ -40,7 +41,12 @@ fn show_ui(app: &AppHandle, url: &str) -> Result<(), String> {
             .remote(origin)
             .window("main")
             .permission("dialog:allow-open")
-            .permission("opener:allow-reveal-item-in-dir"),
+            .permission("opener:allow-reveal-item-in-dir")
+            .permission_scoped(
+                "opener:allow-open-url",
+                vec![serde_json::json!({ "url": RELEASE_PAGE })],
+                vec![],
+            ),
     )
     .map_err(|e| format!("could not grant the UI its permissions: {e}"))?;
     let window = main_window(app).ok_or("the main window is gone")?;
