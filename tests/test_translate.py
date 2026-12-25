@@ -381,3 +381,25 @@ def test_romanize_chinese():
     out = romanize_lines(["你好，世界"])
     assert out[0] and out[0] != "你好，世界"
     assert any(ch in "abcdefghijklmnopqrstuvwxyz" for ch in out[0].lower())
+
+
+def test_romanize_japanese_puts_spaces_between_words():
+    assert romanize_lines(["二人だけの空"]) == ["futari dakeno sora"]
+
+
+def test_romanize_japanese_keeps_punctuation_attached():
+    out = romanize_lines(["「さよなら」だけだった", "ずっと…ねぇ!", "I love you なんて 言えない"])
+    assert out == ["(sayonara) dakedatta", "zutto… nee!", "I love you nante ie nai"]
+
+
+def test_romanize_kanji_only_line_in_japanese_song_is_not_pinyin():
+    assert romanize_lines(["夜に駆ける", "東京"])[1] == "toukyou"
+
+
+def test_romanize_chinese_song_with_one_japanese_line_stays_pinyin():
+    out = romanize_lines(["你好", "世界", "さよなら", "東京"])
+    assert out == ["ni hao", "shi jie", "sayonara", "dong jing"]
+
+
+def test_romanize_middle_dot_is_not_japanese():
+    assert romanize_lines(["你・好"])[0].startswith("ni")
