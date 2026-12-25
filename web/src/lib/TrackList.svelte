@@ -45,6 +45,9 @@
     return statusLabel[t.status]
   }
 
+  // One row takes the Tab key; the arrow keys move between rows.
+  const tabStop = $derived(items.some((t) => t.id === selectedId) ? selectedId : items[0]?.id)
+
   function keynav(e: KeyboardEvent) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
@@ -104,11 +107,11 @@
         </select>
       </label>
     </div>
-    <ul class="rows" role="listbox" aria-label="Songs" tabindex="-1" onkeydown={keynav}>
+    <ul class="rows" role="list" aria-label="Songs">
       {#each items as t (t.id)}
-        <li role="option" aria-selected={selectedId === t.id}>
+        <li>
           <button id="track-{t.id}" class="row" class:on={selectedId === t.id} onclick={() => (selectedId = t.id)}
-            tabindex={selectedId === t.id || (selectedId === null && t === items[0]) ? 0 : -1}>
+            onkeydown={keynav} aria-current={selectedId === t.id ? 'true' : undefined} tabindex={t.id === tabStop ? 0 : -1}>
             <StatusMark status={t.status} />
             <span class="main">
               <span class="title">{t.title ?? basename(t.path)}</span>

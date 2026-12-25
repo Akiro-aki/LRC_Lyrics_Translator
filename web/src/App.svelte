@@ -31,19 +31,30 @@
       : ((subfolder ? trees[folderId]?.find((s) => s.path === subfolder) : folders.find((f) => f.id === folderId))?.missing ?? 0),
   )
 
-  async function refresh(append = false) {
+  let want = PAGE // how many songs to show; "Show more" raises it, a new filter resets it
+  let latest = 0
+
+  async function refresh() {
+    const mine = ++latest
     loading = true
     try {
-      const res = await api.tracks({ status, q: query.trim(), folder_id: folderId, subfolder, sort, offset: append ? items.length : 0, limit: PAGE })
-      items = append ? [...items, ...res.items] : res.items
+      const filter = { status, q: query.trim(), folder_id: folderId, subfolder, sort }
+      const found: Track[] = []
+      let res
+      do {
+        res = await api.tracks({ ...filter, offset: found.length, limit: Math.min(want - found.length, 1000) })
+        if (mine !== latest) return // a newer refresh has started
+        found.push(...res.items)
+      } while (res.items.length && found.length < Math.min(want, res.total))
+      items = found
       total = res.total
       counts = res.counts
       await refreshFolders()
       fatal = null
     } catch (e) {
-      fatal = (e as Error).message
+      if (mine === latest) fatal = (e as Error).message
     } finally {
-      loading = false
+      if (mine === latest) loading = false
     }
   }
 
@@ -64,6 +75,7 @@
     void subfolder
     void sort
     const typed = query
+    want = PAGE
     clearTimeout(debounce)
     debounce = setTimeout(() => refresh(), typed ? 200 : 0)
   })
@@ -133,7 +145,7 @@
         <div class="songs">
           <TrackList {items} {total} {status} {missingHere} {loading} busy={running}
             hasFolders={folders.length > 0} bind:query bind:sort bind:selectedId
-            onmore={() => refresh(true)} onbatch={batch} onaddfolder={() => sidebar?.add()} />
+            onmore={() => { want = items.length + PAGE; refresh() }} onbatch={batch} onaddfolder={() => sidebar?.add()} />
         </div>
         <div class="detail">
           {#if selectedId !== null}
