@@ -179,7 +179,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: clamp(300px, 32vw, 400px) minmax(0, 1fr);
+    grid-template-columns: clamp(340px, 32vw, 400px) minmax(0, 1fr);
   }
   .songs { min-height: 0; border-right: 1px solid var(--rule); }
   .detail { min-height: 0; min-width: 0; background: var(--paper-raised); }

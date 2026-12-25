@@ -65,8 +65,9 @@ STATUSES = ("has-lyrics", "embedded", "missing", "error")
 _LEVEL = ("CASE WHEN status = 'embedded' THEN 2 WHEN status = 'missing' THEN 0 "
           "ELSE CASE lyrics_sync WHEN 'word' THEN 4 WHEN 'line' THEN 3 WHEN 'plain' THEN 1 ELSE 0 END END")
 _BY_ARTIST = "artist COLLATE NOCASE, album COLLATE NOCASE, path"
-SORTS = {  # unreadable files come last, except in the plain artist order
+SORTS = {  # unreadable files come last, except in the artist orders
     "artist": _BY_ARTIST,
+    "artist-desc": _BY_ARTIST.replace("artist COLLATE NOCASE", "artist COLLATE NOCASE DESC"),  # albums stay in order
     "lyrics-worst": f"status = 'error', {_LEVEL}, {_BY_ARTIST}",
     "lyrics-best": f"status = 'error', {_LEVEL} DESC, {_BY_ARTIST}",
     "translated": f"status = 'error', target_lang IS NULL, target_lang, {_BY_ARTIST}",

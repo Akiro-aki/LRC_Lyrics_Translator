@@ -35,6 +35,12 @@
     onaddfolder: () => void
   } = $props()
 
+  const reversed: Record<Sort, Sort> = {
+    artist: 'artist-desc', 'artist-desc': 'artist',
+    'lyrics-worst': 'lyrics-best', 'lyrics-best': 'lyrics-worst',
+    translated: 'untranslated', untranslated: 'translated',
+  }
+
   let batchOpen = $state(false)
   let batchOptions = $state<WriteOptions>({ target_lang: null, romanize: false, format: 'lrc', word_timing: null, overwrite: false })
 
@@ -101,13 +107,17 @@
       <label class="sort">
         Sort by
         <select class="field" bind:value={sort}>
-          <option value="artist">Artist</option>
+          <option value="artist">Artist, A to Z</option>
+          <option value="artist-desc">Artist, Z to A</option>
           <option value="lyrics-worst">No lyrics first</option>
           <option value="lyrics-best">Best synced first</option>
           <option value="translated">Translated first</option>
           <option value="untranslated">Not translated first</option>
         </select>
       </label>
+      <button class="reverse" title="Reverse the order" aria-label="Reverse the order" onclick={() => (sort = reversed[sort])}>
+        <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true"><path d="M3.5 10V2M1.5 4l2-2 2 2M8.5 2v8M6.5 8l2 2 2-2" /></svg>
+      </button>
     </div>
     <ul class="rows" role="list" aria-label="Songs">
       {#each items as t (t.id)}
@@ -153,6 +163,12 @@
   .bar { display: flex; align-items: center; gap: 12px; margin: 0 16px 6px 20px; font-size: var(--t-sm); color: var(--ink-soft); }
   .total { margin: 0; flex: none; }
   .sort { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; white-space: nowrap; }
+  .reverse {
+    appearance: none; border: 0; padding: 0; background: transparent; color: var(--ink-soft); cursor: pointer;
+    width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px; margin-left: -8px;
+  }
+  .reverse:hover { color: var(--ink); background: var(--paper-raised); }
+  .reverse path { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
   .sort .field { padding: 3px 6px; font-size: var(--t-sm); min-width: 0; text-overflow: ellipsis; }
   .rows { list-style: none; margin: 0; padding: 0 8px 12px; overflow: auto; flex: 1; outline: none; }
   .row {
@@ -185,9 +201,8 @@
     .rows { flex: none; max-height: max(50vh, 240px); }
   }
   @media (max-width: 480px) {
-    .top, .bar { flex-wrap: wrap; }
+    .top { flex-wrap: wrap; }
     .search { flex: 1 1 100%; }
-    .sort { margin-left: 0; }
     .detail { grid-column: 2; text-align: left; max-width: none; }
     .row { row-gap: 0; }
   }
