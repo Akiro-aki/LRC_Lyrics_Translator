@@ -333,7 +333,7 @@ def create_app(
             if body.status and body.status not in STATUSES:
                 raise HTTPException(422, f"status must be one of {', '.join(STATUSES)}")
             ids = library.ids(status=body.status, folder_id=body.folder_id)
-        options = options_for(body.options)
+        options = replace(options_for(body.options), provider="auto")  # ask every source
 
         def work(job: Job) -> None:
             job.total = len(ids)
