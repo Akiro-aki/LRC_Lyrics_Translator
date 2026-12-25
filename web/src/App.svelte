@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { api, type Counts, type Folder, type Job, type Sort, type Status, type Subfolder, type Track, type WriteOptions } from './lib/api'
   import JobBar from './lib/JobBar.svelte'
   import SettingsView from './lib/SettingsView.svelte'
@@ -24,6 +25,7 @@
   let job = $state<Job | null>(null)
   let fatal = $state<string | null>(null)
   let sidebar = $state<ReturnType<typeof Sidebar>>()
+  let songPane = $state<HTMLElement>()
 
   const running = $derived(job !== null && (job.state === 'running' || job.state === 'queued'))
   const missingHere = $derived(
@@ -145,9 +147,10 @@
         <div class="songs">
           <TrackList {items} {total} {status} {missingHere} {loading} busy={running}
             hasFolders={folders.length > 0} bind:query bind:sort bind:selectedId
-            onmore={() => { want = items.length + PAGE; refresh() }} onbatch={batch} onaddfolder={() => sidebar?.add()} />
+            onmore={() => { want = items.length + PAGE; refresh() }} onbatch={batch}
+            onpick={async () => { await tick(); songPane?.scrollIntoView({ block: 'start' }) }} onaddfolder={() => sidebar?.add()} />
         </div>
-        <div class="detail">
+        <div class="detail" class:chosen={selectedId !== null} bind:this={songPane}>
           {#if selectedId !== null}
             <TrackPanel trackId={selectedId} onchange={changed} />
           {:else if folders.length}
@@ -159,7 +162,7 @@
       </div>
     {/if}
     {#if job}
-      <JobBar {job} oncancel={() => job && api.cancelJob(job.id)} ondismiss={() => (job = null)} />
+      <div class="job"><JobBar {job} oncancel={() => job && api.cancelJob(job.id)} ondismiss={() => (job = null)} /></div>
     {/if}
   </main>
 </div>
@@ -176,7 +179,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+    grid-template-columns: clamp(300px, 32vw, 400px) minmax(0, 1fr);
   }
   .songs { min-height: 0; border-right: 1px solid var(--rule); }
   .detail { min-height: 0; min-width: 0; background: var(--paper-raised); }
@@ -187,9 +190,13 @@
   }
   .fatal p { margin: 0; flex: 1; }
   @media (max-width: 860px) {
-    .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-    .side { border-right: 0; border-bottom: 1px solid var(--rule); max-height: 40vh; }
-    .library { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    /* Narrow or zoomed in: one column, and the page scrolls instead of each pane. */
+    .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; height: auto; min-height: 100%; }
+    .side { border-right: 0; border-bottom: 1px solid var(--rule); }
+    .library { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
     .songs { border-right: 0; border-bottom: 1px solid var(--rule); }
+    .detail.chosen { min-height: 100vh; } /* room to scroll a picked song to the top */
+    .job { position: sticky; bottom: 0; }
+    :global(html) { scroll-padding-bottom: 72px; } /* keeps focus clear of the job bar */
   }
 </style>

@@ -14,6 +14,7 @@
   let searching = $state(false)
   let lookupError = $state<string | null>(null)
   let saving = $state(false)
+  let saved = $state(false)
   let saveError = $state<string | null>(null)
   let pasted = $state('')
   let options = $state<WriteOptions>({ target_lang: null, romanize: false, format: 'lrc', word_timing: null, overwrite: false })
@@ -25,6 +26,7 @@
     alternatives = []
     lookupError = null
     saveError = null
+    saved = false
     try {
       detail = await api.track(id)
       options.target_lang = detail.target_lang
@@ -66,6 +68,7 @@
         kind === 'version' ? await api.apply(detail.id, chosen, options) : await api.manual(detail.id, pasted, options)
       onchange(track)
       await load(track.id)
+      saved = true
     } catch (e) {
       saveError = (e as Error).message
     } finally {
@@ -87,11 +90,19 @@
   }
 
   const current = $derived(alternatives[chosen])
+
+  // Read out by screen readers: only what changed, never the lyrics themselves.
+  const announcement = $derived(
+    searching ? 'Searching all sources…'
+      : mode === 'versions' && alternatives.length ? `${alternatives.length} ${alternatives.length === 1 ? 'version' : 'versions'} found.`
+      : saved ? 'Lyrics saved.' : '',
+  )
 </script>
 
-<section class="panel" aria-live="polite">
+<section class="panel">
+  <p class="visually-hidden" role="status">{announcement}</p>
   {#if loadError}
-    <p class="error">{loadError}</p>
+    <p class="error" role="alert">{loadError}</p>
   {:else if !detail}
     <p class="faint">Loading…</p>
   {:else}
@@ -120,23 +131,18 @@
         {#if searching}
           <p class="faint">Asking every lyrics source. This takes a few seconds.</p>
         {:else if lookupError}
-          <p class="error">{lookupError}</p>
+          <p class="error" role="alert">{lookupError}</p>
         {:else}
           <div class="choices" role="radiogroup" aria-label="Lyrics versions">
             {#each alternatives as alt (alt.index)}
-              <button
-                class="choice"
-                role="radio"
-                aria-checked={chosen === alt.index}
-                class:on={chosen === alt.index}
-                onclick={() => (chosen = alt.index)}
-              >
+              <label class="choice" class:on={chosen === alt.index}>
+                <input class="visually-hidden" type="radio" name="version" value={alt.index} bind:group={chosen} />
                 <span class="src">{sourceName(alt.source)}</span>
                 <span class="kind">{syncLabel[alt.sync]}</span>
                 {#if alt.confidence !== null}
                   <span class="conf mono" title="How sure the match is">{Math.round(alt.confidence * 100)}% match</span>
                 {/if}
-              </button>
+              </label>
             {/each}
           </div>
           {#if current}
@@ -150,7 +156,7 @@
             {#if userFile && !options.overwrite}
               <p class="hint">This song has a lyrics file made outside audio2lrc. Tick "Replace lyrics files I made myself" to replace it.</p>
             {/if}
-            {#if saveError}<p class="error">{saveError}</p>{/if}
+            {#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
             <div class="scroll"><LyricSheet lines={current.lines} /></div>
           {/if}
         {/if}
@@ -166,7 +172,7 @@
             {saving ? 'Saving…' : 'Save lyrics'}
           </button>
         </div>
-        {#if saveError}<p class="error">{saveError}</p>{/if}
+        {#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
       </div>
     {:else}
       <div class="scroll">
@@ -208,7 +214,7 @@
   .versions, .paste { display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1; }
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
   .choice {
-    appearance: none;
+    position: relative;
     display: grid;
     grid-template-columns: auto;
     text-align: left;
@@ -220,23 +226,28 @@
     cursor: pointer;
     font-size: var(--t-sm);
   }
+  .choice:has(:focus-visible) { outline: 2px solid var(--signal); outline-offset: 2px; }
   .choice.on { border-color: var(--signal); background: var(--signal-soft); }
   .src { font-weight: 600; }
   .kind, .conf { color: var(--ink-soft); }
   .credit { margin: 0; font-size: var(--t-sm); color: var(--ink-faint); }
   .savebar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: end;
     gap: 10px 16px;
     padding: 10px 12px;
     border-radius: var(--radius-control);
     background: var(--paper-sunk);
   }
+  .savebar > :global(.opts) { flex: 1 1 250px; }
   .scroll { overflow: auto; flex: 1; min-height: 0; padding-bottom: 28px; }
   .label { font-size: var(--t-md); color: var(--ink-soft); }
   .box { width: 100%; resize: vertical; font-size: var(--t-sm); line-height: 1.5; }
   .faint { color: var(--ink-faint); font-size: var(--t-md); }
   .hint { margin: 0; font-size: var(--t-sm); color: var(--warn); }
   .error { margin: 0; color: var(--warn); font-size: var(--t-md); }
+  @media (max-width: 480px) {
+    .panel { padding: 18px 16px 0; }
+  }
 </style>

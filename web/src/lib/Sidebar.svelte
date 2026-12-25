@@ -99,7 +99,7 @@
 <nav class="side" aria-label="Library">
   <h1 class="app">audio2lrc</h1>
 
-  <ul class="list" role="list">
+  <ul class="list filters" role="list">
     {#each filters as f (f ?? 'all')}
       <li>
         <button
@@ -163,7 +163,7 @@
       {#if folders.length}<button class="btn quiet small" onclick={onrescan}>Rescan</button>{/if}
     </div>
   {/if}
-  {#if addError}<p class="error">{addError}</p>{/if}
+  {#if addError}<p class="error" role="alert">{addError}</p>{/if}
 
   <div class="bottom">
     {#if newVersion}
@@ -245,4 +245,9 @@
   .hint { color: var(--ink-soft); font-size: var(--t-sm); margin: 0; }
   .error { color: var(--warn); font-size: var(--t-sm); margin: 4px 8px; }
   .bottom { margin-top: auto; padding-top: 12px; }
+  @media (max-width: 860px) {
+    .side { height: auto; }
+    .filters { flex-flow: row wrap; }
+    .folders.tall { max-height: 50vh; }
+  }
 </style>

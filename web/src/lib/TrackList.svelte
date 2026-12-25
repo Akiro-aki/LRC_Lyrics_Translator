@@ -15,6 +15,7 @@
     busy,
     hasFolders,
     onmore,
+    onpick,
     onbatch,
     onaddfolder,
   }: {
@@ -29,6 +30,7 @@
     busy: boolean
     hasFolders: boolean
     onmore: () => void
+    onpick: () => void
     onbatch: (options: WriteOptions) => void
     onaddfolder: () => void
   } = $props()
@@ -110,7 +112,7 @@
     <ul class="rows" role="list" aria-label="Songs">
       {#each items as t (t.id)}
         <li>
-          <button id="track-{t.id}" class="row" class:on={selectedId === t.id} onclick={() => (selectedId = t.id)}
+          <button id="track-{t.id}" class="row" class:on={selectedId === t.id} onclick={() => { selectedId = t.id; onpick() }}
             onkeydown={keynav} aria-current={selectedId === t.id ? 'true' : undefined} tabindex={t.id === tabStop ? 0 : -1}>
             <StatusMark status={t.status} />
             <span class="main">
@@ -178,4 +180,15 @@
   .lead { font-size: var(--t-lg); color: var(--ink); font-weight: 600; margin: 0 0 8px; }
   .empty .btn { margin-top: 10px; }
   .more { align-self: center; margin: 0 0 12px; }
+  @media (max-width: 860px) {
+    .list { height: auto; }
+    .rows { flex: none; max-height: max(50vh, 240px); }
+  }
+  @media (max-width: 480px) {
+    .top, .bar { flex-wrap: wrap; }
+    .search { flex: 1 1 100%; }
+    .sort { margin-left: 0; }
+    .detail { grid-column: 2; text-align: left; max-width: none; }
+    .row { row-gap: 0; }
+  }
 </style>
