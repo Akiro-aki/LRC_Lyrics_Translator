@@ -71,7 +71,8 @@ Then add your music folder:
 **Browse by folder:** click the arrow next to a music folder to see the folders
 inside it. Choosing one limits the list, the search and **Find lyrics** to it.
 
-**Sort by** lists songs by artist, by their lyrics (none, plain text, synced), or
+**Show** lists only songs whose lyrics are word by word, line by line or plain text,
+or only those translated or not translated yet. **Sort by** lists songs by artist, by their lyrics (none, plain text, synced), or
 by whether audio2lrc has translated them. The arrows next to it reverse the order.
 
 **Music on a NAS or another computer:** click **Add network folder** and type

@@ -151,6 +151,14 @@ def test_sort_by_lyrics_and_translation(client, library, music):
     assert titles("untranslated")[0] == "Words" and titles("untranslated")[-2:] == ["Ours", None]
     assert client.get("/api/tracks", params={"sort": "path; DROP"}).status_code == 422
 
+    def kind(lyrics, **more):
+        return {t["title"] for t in client.get("/api/tracks", params={"lyrics": lyrics, **more}).json()["items"]}
+    assert (kind("word"), kind("line"), kind("plain")) == ({"Words"}, {"User", "Ours"}, {"Plain"})
+    assert kind("translated") == {"Ours"}
+    assert kind("untranslated") == {"Words", "User", "Plain", "Embedded"}
+    assert kind("untranslated", status="embedded") == {"Embedded"}
+    assert client.get("/api/tracks", params={"lyrics": "1=1"}).status_code == 422
+
 
 def test_sort_by_artist_both_ways(client, library, tmp_path):
     for artist, title in (("abba", "1"), ("abba", "2"), ("Zoe", "3")):
