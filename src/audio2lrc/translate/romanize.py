@@ -1,4 +1,4 @@
-"""Romanization pass (Japanese -> romaji, Chinese -> pinyin).
+"""Romanization pass (Japanese -> romaji, Chinese -> pinyin, Korean -> Latin).
 
 Dependencies are imported lazily so the app works without them unless
 --romanize is actually used on a CJK track.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from audio2lrc.models import TranslationError
+from audio2lrc.translate.korean import HANGUL_RE, romanize_hangul
 
 _CJK_RE = re.compile(r"[\u3000-\u30ff\u4e00-\u9fff\u3400-\u4dbf]")
 # Hiragana + katakana, without the middle dot (U+30FB), which Chinese text also uses.
@@ -50,7 +51,7 @@ def _romanize_zh(text: str, lazy_pinyin: object) -> str:
 
 
 def romanize_lines(lines: list[str]) -> list[str]:
-    """Romanize CJK text; non-CJK lines pass through unchanged.
+    """Romanize CJK and Korean text; other lines pass through unchanged.
 
     Japanese is romanized with pykakasi, Chinese with pypinyin. A line with only
     kanji could be either, so it follows the song: Japanese when at least half
@@ -61,6 +62,7 @@ def romanize_lines(lines: list[str]) -> list[str]:
     ja = zh = None
     out: list[str] = []
     for line in lines:
+        line = HANGUL_RE.sub(lambda m: romanize_hangul(m[0]), line)
         if not _CJK_RE.search(line):
             out.append(line)
             continue
