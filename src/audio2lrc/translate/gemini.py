@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections import deque
 
@@ -36,6 +37,24 @@ _LINE_OVERHEAD_TOKENS = 8
 _REQUEST_OVERHEAD_TOKENS = 96
 _MAX_ATTEMPTS = 6
 _MAX_BACKOFF_SECONDS = 30.0
+
+
+def normalize_model(name: str) -> str:
+    """Turn what people paste into a model ID: "Gemini 3.5 Flash Lite" and
+    "models/gemini-3.5-flash-lite" both become "gemini-3.5-flash-lite"."""
+    name = name.strip()
+    if name.startswith("models/"):
+        name = name[len("models/"):]
+    return re.sub(r"\s+", "-", name).lower()
+
+
+def _api_error(resp) -> str:
+    """Google's own explanation of a failed request, when it sent one."""
+    try:
+        message = resp.json().get("error", {}).get("message")
+    except Exception:  # noqa: BLE001 - not JSON
+        message = None
+    return str(message).strip() if message else f"HTTP {resp.status_code}"
 
 
 def _estimate_tokens(text: str) -> int:
@@ -103,9 +122,10 @@ class GeminiTranslator(Translator):
         base_url: str | None = None,
     ):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or ""
-        self.model = (
+        self.model = normalize_model(
             model
-            or os.environ.get("GEMINI_MODEL", "gemini-flash-lite-latest")
+            or os.environ.get("GEMINI_MODEL")
+            or "gemini-flash-lite-latest"
         )
         raw_tpm = tpm if tpm is not None else os.environ.get("GEMINI_TPM", "20000")
         try:
@@ -229,7 +249,12 @@ class GeminiTranslator(Translator):
                     last_exc = RuntimeError(f"HTTP {resp.status_code}")
                     _sleep(max(0.05, wait))
                     continue
-                resp.raise_for_status()
+                if resp.status_code >= 400:
+                    # A bad key, model name or request: retrying won't help.
+                    raise TranslationError(
+                        f'gemini rejected the request for model "{self.model}" '
+                        f"(HTTP {resp.status_code}): {_api_error(resp)}"
+                    )
                 data = resp.json()
                 parsed = self._parse_json(self._extract_text(data))
                 translated = parsed["lines"]
