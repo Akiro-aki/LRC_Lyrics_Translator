@@ -152,6 +152,17 @@ def test_sort_by_lyrics_and_translation(client, library, music):
     assert client.get("/api/tracks", params={"sort": "path; DROP"}).status_code == 422
 
 
+def test_sort_by_artist_both_ways(client, library, tmp_path):
+    for artist, title in (("abba", "1"), ("abba", "2"), ("Zoe", "3")):
+        song(tmp_path / "az", f"{artist}/{title}.mp3", title=title, artist=artist, album="Album")
+    library.add_folder(str(tmp_path / "az"))
+    library.scan()
+    titles = lambda sort: [t["title"] for t in client.get(  # noqa: E731
+        "/api/tracks", params={"sort": sort}).json()["items"]]
+    assert titles("artist") == ["1", "2", "3"]
+    assert titles("artist-desc") == ["3", "1", "2"]
+
+
 def test_bad_folder_and_folder_removal(library, music, tmp_path):
     with pytest.raises(ValueError):
         library.add_folder(str(tmp_path / "nope"))
