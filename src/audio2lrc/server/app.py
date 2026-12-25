@@ -32,6 +32,7 @@ from audio2lrc.lrc.parser import looks_synced, parse_lrc
 from audio2lrc.lrc.ttml import TTMLError, parse_ttml
 from audio2lrc.models import ResolvedLyrics, TrackMetadata, LyricLine
 from audio2lrc.providers.registry import DEFAULT_ORDER, build_providers, max_sync
+from audio2lrc.server import updates
 from audio2lrc.server.jobs import Job, JobManager
 from audio2lrc.server.library import STATUSES, Library, read_lyrics_file
 from audio2lrc.settings import Settings, SettingsError, save_config
@@ -160,6 +161,10 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "version": __version__}
+
+    @app.get("/api/update")
+    def update() -> dict[str, Any]:
+        return {"version": updates.newer_version() if settings_now().check_updates else None}
 
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
