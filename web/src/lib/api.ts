@@ -2,7 +2,7 @@
 // token into index.html; every API call sends it back.
 
 export type Status = 'has-lyrics' | 'embedded' | 'missing' | 'error'
-export type Sort = 'artist' | 'lyrics-worst' | 'lyrics-best' | 'translated' | 'untranslated'
+export type Sort = 'artist' | 'artist-desc' | 'lyrics-worst' | 'lyrics-best' | 'translated' | 'untranslated'
 export type Sync = 'word' | 'line' | 'plain'
 
 export interface Track {
