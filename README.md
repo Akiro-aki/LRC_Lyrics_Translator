@@ -69,6 +69,12 @@ Then add your music folder:
 3. Tick **Translate to** and **Add romanization** before you save.
 4. **Find lyrics for N songs** does the rest of your library in the background.
 
+**Music on a NAS or another computer:** click **Add network folder** and type
+its address, such as `smb://nas/music`. Your system connects and asks for the
+password; audio2lrc never sees it. After a restart, **Rescan** reconnects the
+folder. On Linux this needs GVfs, which GNOME, Cinnamon and Xfce normally
+include.
+
 The app shows lyrics; it does not play music.
 
 ![The same library in dark mode, showing a Chinese song with pinyin and an English translation](docs/images/library-chinese-dark.png)

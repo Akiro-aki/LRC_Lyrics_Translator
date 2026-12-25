@@ -29,7 +29,10 @@
 
   // Show the folder's own name; the full path is in the tooltip.
   const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
+  // A network folder's local path is long and system-made, so show its address.
+  const folderPath = (folder: Folder) => (folder.url ? decodeURIComponent(folder.url) : folder.path)
   let newPath = $state('')
+  let connecting = $state(false)
   let newVersion = $state<string | null>(null)
   if (inDesktopApp) api.update().then((u) => (newVersion = u.version)).catch(() => {})
   let addError = $state<string | null>(null)
@@ -45,12 +48,16 @@
   }
 
   async function submit(path: string) {
+    addError = null
+    connecting = typing
     try {
       await onaddfolder(path)
       typing = false
       newPath = ''
     } catch (e) {
       addError = (e as Error).message
+    } finally {
+      connecting = false
     }
   }
 </script>
@@ -80,11 +87,11 @@
     {#each folders as folder (folder.id)}
       <li class="folder" class:on={folderId === folder.id}>
         <button class="item" onclick={() => { view = 'library'; folderId = folderId === folder.id ? null : folder.id }}
-          title={folder.path}>
-          <span class="name">{folderName(folder.path)}</span>
+          title={folderPath(folder)}>
+          <span class="name">{folderName(folderPath(folder))}</span>
           <span class="count mono">{folder.tracks}</span>
         </button>
-        <button class="remove" title="Stop watching {folder.path}" aria-label="Remove {folder.path}"
+        <button class="remove" title="Stop watching {folderPath(folder)}" aria-label="Remove {folderPath(folder)}"
           onclick={() => onremovefolder(folder.id)}>×</button>
       </li>
     {/each}
@@ -92,15 +99,19 @@
   {#if typing}
     <form class="addform" onsubmit={(e) => { e.preventDefault(); submit(newPath) }}>
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="field" bind:value={newPath} placeholder="/path/to/music" aria-label="Folder path" autofocus />
+      <input class="field" bind:value={newPath} disabled={connecting}
+        placeholder={inDesktopApp ? 'smb://nas/music' : '/path/to/music or smb://nas/music'}
+        aria-label={inDesktopApp ? 'Network folder address' : 'Folder path or network address'} autofocus />
+      {#if connecting}<p class="hint" role="status">Connecting… If a sign-in window opens, enter your password there.</p>{/if}
       <div class="row">
-        <button class="btn" type="submit" disabled={!newPath.trim()}>Add folder</button>
-        <button class="btn quiet" type="button" onclick={() => (typing = false)}>Cancel</button>
+        <button class="btn" type="submit" disabled={connecting || !newPath.trim()}>Add folder</button>
+        <button class="btn quiet" type="button" disabled={connecting} onclick={() => { typing = false; addError = null }}>Cancel</button>
       </div>
     </form>
   {:else}
     <div class="row">
       <button class="btn quiet small" onclick={add}>Add folder</button>
+      {#if inDesktopApp}<button class="btn quiet small" onclick={() => { addError = null; typing = true }}>Add network folder</button>{/if}
       {#if folders.length}<button class="btn quiet small" onclick={onrescan}>Rescan</button>{/if}
     </div>
   {/if}
@@ -169,9 +180,10 @@
     width: 24px; height: 24px; border-radius: 4px; cursor: pointer; font-size: 1rem;
   }
   .remove:hover { color: var(--ink); background: var(--paper); }
-  .row { display: flex; gap: 4px; margin-top: 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .small { font-size: var(--t-sm); padding: 4px 8px; }
   .addform { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .hint { color: var(--ink-soft); font-size: var(--t-sm); margin: 0; }
   .error { color: var(--warn); font-size: var(--t-sm); margin: 4px 8px; }
   .bottom { margin-top: auto; padding-top: 12px; }
 </style>

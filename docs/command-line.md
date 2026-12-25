@@ -397,7 +397,7 @@ error.
 | `--target-lang` errors | `--translate` requires `--target-lang`, e.g. `--target-lang en`. |
 | `--out` rejected | `--out` only works for single files, not in batch (directory) mode. |
 | `not a valid LRCLIB link` | The `--lrclib-link` (or TUI link mode) couldn't find a numeric track ID. Use a `https://lrclib.net/song/<id>` or `https://lrclib.net/tracks/<id>` style URL; see [Usage in detail](#usage-in-detail). |
-| Works on files, not on my NAS/SMB share | Mount the share first (e.g. `sudo mount -t cifs //server/share /mnt/music -o username=USER,uid=$(id -u),gid=$(id -g)`) and point audio2lrc at the mount path. The app needs write access to write `.lrc` files next to the audio. |
+| Works on files, not on my NAS/SMB share | Mount the share first (e.g. `sudo mount -t cifs //server/share /mnt/music -o username=USER,uid=$(id -u),gid=$(id -g)`) and point audio2lrc at the mount path. The app needs write access to write `.lrc` files next to the audio. The desktop app can connect by itself: **Add network folder**. |
 
 ## Exit codes
 
