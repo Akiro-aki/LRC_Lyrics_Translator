@@ -230,6 +230,7 @@ def test_batch_skips_user_files_and_reports(client, music, monkeypatch):
         from audio2lrc.core import ProcessResult
 
         calls.append(os.path.basename(audio))
+        assert options.effective_provider == "auto"  # every source, like "Find lyrics"
         return ProcessResult(ok=False, input=audio, error=f"{audio}: no lyrics found", failure="no-lyrics")
 
     monkeypatch.setattr("audio2lrc.server.app.process_file", fake_process)
