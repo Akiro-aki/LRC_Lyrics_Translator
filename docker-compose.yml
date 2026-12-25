@@ -23,7 +23,7 @@ services:
       # WATCH_INTERVAL: "60"        # seconds between scans
       # RETRY_AFTER_DAYS: "7"       # look again for songs that had no lyrics
       # TARGET_LANG: en             # also translate (see README for backends)
-      # ROMANIZE: "true"            # add romaji/pinyin lines
+      # ROMANIZE: "true"            # add romanized lines (Japanese, Chinese, Korean)
       # TRANSLATION_FORMAT: ttml    # translation as its own layer (Navidrome 0.63+)
       # TRANSLATION_RETRY_HOURS: "1"  # retry a failed translation after this long
       # LRC_WORD_TIMING: "true"     # Enhanced LRC word timing (Navidrome 0.63+ reads it)
