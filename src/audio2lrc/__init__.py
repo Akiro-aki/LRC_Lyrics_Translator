@@ -1,3 +1,3 @@
 """audio2lrc: audio file -> synced lyrics -> translated .lrc."""
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
