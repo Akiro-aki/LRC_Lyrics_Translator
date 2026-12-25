@@ -154,6 +154,22 @@ class Library:
         return [{"id": r["id"], "path": r["path"], "url": r["url"], "tracks": r["tracks"] or 0,
                  "missing": r["missing"] or 0} for r in rows]
 
+    def subfolders(self, folder_id: int) -> list[dict[str, Any]]:
+        """Every folder with songs under a music folder, parents first; counts include deeper ones."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT t.path, t.status, f.path AS root FROM tracks t JOIN folders f ON f.id = t.folder_id "
+                "WHERE f.id = ?", (folder_id,)).fetchall()
+        found: dict[tuple[str, ...], dict[str, Any]] = {}
+        for r in rows:
+            parts = os.path.dirname(os.path.relpath(r["path"], r["root"])).split(os.sep)
+            for depth in range(1, len(parts) + 1 if parts[0] else 1):
+                node = found.setdefault(tuple(parts[:depth]), {"tracks": 0, "missing": 0})
+                node["tracks"] += 1
+                node["missing"] += r["status"] == "missing"
+        ordered = sorted(found.items(), key=lambda kv: [(p.casefold(), p) for p in kv[0]])
+        return [{"path": "/".join(parts), **node} for parts, node in ordered]
+
     def add_folder(self, path: str, url: str | None = None) -> dict[str, Any]:
         path = os.path.abspath(os.path.expanduser(path))
         if not os.path.isdir(path):
@@ -175,15 +191,8 @@ class Library:
     def _row(self, row: sqlite3.Row) -> dict[str, Any]:
         return {k: row[k] for k in TRACK_FIELDS}
 
-    def tracks(
-        self,
-        *,
-        status: str | None = None,
-        query: str | None = None,
-        folder_id: int | None = None,
-        offset: int = 0,
-        limit: int = 200,
-    ) -> tuple[list[dict[str, Any]], int]:
+    def _where(self, status: str | None, folder_id: int | None, subfolder: str | None,
+               query: str | None = None) -> tuple[str, list[Any]]:
         where, args = [], []
         if status:
             where.append("status = ?")
@@ -191,11 +200,29 @@ class Library:
         if folder_id is not None:
             where.append("folder_id = ?")
             args.append(folder_id)
+        if subfolder:
+            root = next((f["path"] for f in self.folders() if f["id"] == folder_id), None)
+            if root is None:
+                raise ValueError("a subfolder needs the music folder it is in")
+            prefix = os.path.join(root, *subfolder.split("/"), "")
+            where.append("substr(path, 1, ?) = ?")  # not LIKE: names may contain % and _
+            args += [len(prefix), prefix]
         if query:
             where.append("(title LIKE ? OR artist LIKE ? OR album LIKE ? OR path LIKE ?)")
-            like = f"%{query}%"
-            args += [like] * 4
-        clause = ("WHERE " + " AND ".join(where)) if where else ""
+            args += [f"%{query}%"] * 4
+        return ("WHERE " + " AND ".join(where)) if where else "", args
+
+    def tracks(
+        self,
+        *,
+        status: str | None = None,
+        query: str | None = None,
+        folder_id: int | None = None,
+        subfolder: str | None = None,
+        offset: int = 0,
+        limit: int = 200,
+    ) -> tuple[list[dict[str, Any]], int]:
+        clause, args = self._where(status, folder_id, subfolder, query)
         with self._lock:
             total = self._db.execute(f"SELECT COUNT(*) FROM tracks {clause}", args).fetchone()[0]
             rows = self._db.execute(
@@ -211,15 +238,9 @@ class Library:
             row = self._db.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
         return self._row(row) if row else None
 
-    def ids(self, *, status: str | None = None, folder_id: int | None = None) -> list[int]:
-        where, args = [], []
-        if status:
-            where.append("status = ?")
-            args.append(status)
-        if folder_id is not None:
-            where.append("folder_id = ?")
-            args.append(folder_id)
-        clause = ("WHERE " + " AND ".join(where)) if where else ""
+    def ids(self, *, status: str | None = None, folder_id: int | None = None,
+            subfolder: str | None = None) -> list[int]:
+        clause, args = self._where(status, folder_id, subfolder)
         with self._lock:
             return [r[0] for r in self._db.execute(f"SELECT id FROM tracks {clause} ORDER BY path", args)]
 

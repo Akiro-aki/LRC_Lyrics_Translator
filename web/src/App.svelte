@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Counts, type Folder, type Job, type Status, type Track, type WriteOptions } from './lib/api'
+  import { api, type Counts, type Folder, type Job, type Status, type Subfolder, type Track, type WriteOptions } from './lib/api'
   import JobBar from './lib/JobBar.svelte'
   import SettingsView from './lib/SettingsView.svelte'
   import Sidebar from './lib/Sidebar.svelte'
@@ -11,6 +11,8 @@
   let view = $state<'library' | 'settings'>('library')
   let status = $state<Status | null>(null)
   let folderId = $state<number | null>(null)
+  let subfolder = $state('')
+  let trees = $state<Record<number, Subfolder[]>>({}) // subfolders of the opened music folders
   let query = $state('')
   let items = $state<Track[]>([])
   let total = $state(0)
@@ -24,17 +26,18 @@
 
   const running = $derived(job !== null && (job.state === 'running' || job.state === 'queued'))
   const missingHere = $derived(
-    folderId === null ? (counts?.missing ?? 0) : (folders.find((f) => f.id === folderId)?.missing ?? 0),
+    folderId === null ? (counts?.missing ?? 0)
+      : ((subfolder ? trees[folderId]?.find((s) => s.path === subfolder) : folders.find((f) => f.id === folderId))?.missing ?? 0),
   )
 
   async function refresh(append = false) {
     loading = true
     try {
-      const res = await api.tracks({ status, q: query.trim(), folder_id: folderId, offset: append ? items.length : 0, limit: PAGE })
+      const res = await api.tracks({ status, q: query.trim(), folder_id: folderId, subfolder, offset: append ? items.length : 0, limit: PAGE })
       items = append ? [...items, ...res.items] : res.items
       total = res.total
       counts = res.counts
-      folders = await api.folders()
+      await refreshFolders()
       fatal = null
     } catch (e) {
       fatal = (e as Error).message
@@ -43,11 +46,21 @@
     }
   }
 
+  async function refreshFolders() {
+    folders = await api.folders()
+    await Promise.all(Object.keys(trees).map((id) => loadTree(Number(id))))
+  }
+
+  async function loadTree(id: number) {
+    trees[id] = await api.subfolders(id)
+  }
+
   // Reload the list whenever a filter changes; typing is debounced.
   let debounce: ReturnType<typeof setTimeout> | undefined
   $effect(() => {
     void status
     void folderId
+    void subfolder
     const typed = query
     clearTimeout(debounce)
     debounce = setTimeout(() => refresh(), typed ? 200 : 0)
@@ -75,18 +88,19 @@
 
   async function removeFolder(id: number) {
     await api.removeFolder(id)
-    if (folderId === id) folderId = null
+    delete trees[id]
+    if (folderId === id) { folderId = null; subfolder = '' }
     refresh()
   }
 
   async function batch(options: WriteOptions) {
-    follow(await api.batch({ status: 'missing', folder_id: folderId, options }))
+    follow(await api.batch({ status: 'missing', folder_id: folderId, subfolder, options }))
   }
 
   function changed(t: Track) {
     items = items.map((x) => (x.id === t.id ? t : x))
-    api.tracks({ status, q: query.trim(), folder_id: folderId, limit: 1 }).then((r) => (counts = r.counts))
-    api.folders().then((f) => (folders = f))
+    api.tracks({ status, q: query.trim(), folder_id: folderId, subfolder, limit: 1 }).then((r) => (counts = r.counts))
+    refreshFolders()
   }
 
   // Pick up a scan that was already running when the window opened.
@@ -98,8 +112,8 @@
 
 <div class="app">
   <aside class="side">
-    <Sidebar bind:this={sidebar} bind:view bind:status bind:folderId {counts} {folders}
-      onaddfolder={addFolder} onremovefolder={removeFolder}
+    <Sidebar bind:this={sidebar} bind:view bind:status bind:folderId bind:subfolder {counts} {folders} {trees}
+      onopenfolder={loadTree}      onaddfolder={addFolder} onremovefolder={removeFolder}
       onrescan={async () => follow(await api.scan(folderId))} />
   </aside>
 

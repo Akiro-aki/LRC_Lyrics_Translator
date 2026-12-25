@@ -37,6 +37,8 @@ export interface Alternative {
 }
 
 export interface Folder { id: number; path: string; url: string | null; tracks: number; missing: number }
+/** A folder inside a music folder; `path` is relative to it, with / between names. */
+export interface Subfolder { path: string; tracks: number; missing: number }
 export type Counts = Record<Status | 'all', number>
 
 export interface Job {
@@ -116,7 +118,7 @@ const q = (params: Record<string, string | number | null | undefined>) => {
 
 export const api = {
   health: () => call<{ version: string }>('GET', '/health'),
-  tracks: (p: { status?: Status | null; q?: string; folder_id?: number | null; offset?: number; limit?: number }) =>
+  tracks: (p: { status?: Status | null; q?: string; folder_id?: number | null; subfolder?: string; offset?: number; limit?: number }) =>
     call<{ items: Track[]; total: number; counts: Counts }>('GET', `/tracks${q(p)}`),
   track: (id: number) => call<TrackDetail>('GET', `/tracks/${id}`),
   lookup: (id: number) => call<{ alternatives: Alternative[]; error: string | null }>('POST', `/tracks/${id}/lookup`),
@@ -126,10 +128,11 @@ export const api = {
     call<Track>('POST', `/tracks/${id}/manual`, { text, options }),
   update: () => call<{ version: string | null }>('GET', '/update'),
   folders: () => call<Folder[]>('GET', '/folders'),
+  subfolders: (id: number) => call<Subfolder[]>('GET', `/folders/${id}/subfolders`),
   addFolder: (path: string) => call<Folder & { job: Job }>('POST', '/folders', { path }),
   removeFolder: (id: number) => call<{ ok: boolean }>('DELETE', `/folders/${id}`),
   scan: (folder_id: number | null = null) => call<Job>('POST', '/scan', { folder_id }),
-  batch: (body: { ids?: number[]; status?: Status | null; folder_id?: number | null; options: WriteOptions }) =>
+  batch: (body: { ids?: number[]; status?: Status | null; folder_id?: number | null; subfolder?: string; options: WriteOptions }) =>
     call<Job>('POST', '/batch', body),
   jobs: () => call<Job[]>('GET', '/jobs'),
   job: (id: number) => call<Job>('GET', `/jobs/${id}`),
