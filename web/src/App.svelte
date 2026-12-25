@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import { api, type Counts, type Folder, type Job, type Sort, type Status, type Subfolder, type Track, type WriteOptions } from './lib/api'
+  import { api, type Counts, type Folder, type Job, type LyricsKind, type Sort, type Status, type Subfolder, type Track, type WriteOptions } from './lib/api'
   import JobBar from './lib/JobBar.svelte'
   import SettingsView from './lib/SettingsView.svelte'
   import Sidebar from './lib/Sidebar.svelte'
@@ -14,6 +14,7 @@
   let folderId = $state<number | null>(null)
   let subfolder = $state('')
   let trees = $state<Record<number, Subfolder[]>>({}) // subfolders of the opened music folders
+  let lyrics = $state<LyricsKind>('')
   let sort = $state<Sort>('artist')
   let query = $state('')
   let items = $state<Track[]>([])
@@ -40,7 +41,7 @@
     const mine = ++latest
     loading = true
     try {
-      const filter = { status, q: query.trim(), folder_id: folderId, subfolder, sort }
+      const filter = { status, q: query.trim(), folder_id: folderId, subfolder, lyrics, sort }
       const found: Track[] = []
       let res
       do {
@@ -75,6 +76,7 @@
     void status
     void folderId
     void subfolder
+    void lyrics
     void sort
     const typed = query
     want = PAGE
@@ -146,7 +148,7 @@
       <div class="library">
         <div class="songs">
           <TrackList {items} {total} {status} {missingHere} {loading} busy={running}
-            hasFolders={folders.length > 0} bind:query bind:sort bind:selectedId
+            hasFolders={folders.length > 0} bind:query bind:lyrics bind:sort bind:selectedId
             onmore={() => { want = items.length + PAGE; refresh() }} onbatch={batch}
             onpick={async () => { await tick(); songPane?.scrollIntoView({ block: 'start' }) }} onaddfolder={() => sidebar?.add()} />
         </div>

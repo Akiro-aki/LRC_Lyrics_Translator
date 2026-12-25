@@ -74,6 +74,14 @@ SORTS = {  # unreadable files come last, except in the artist orders
     "untranslated": f"status = 'error', target_lang IS NOT NULL, {_LEVEL} DESC, {_BY_ARTIST}",
 }
 
+LYRICS = {  # what kind of lyrics a song has; songs without any match none of these
+    "word": "lyrics_sync = 'word'",
+    "line": "lyrics_sync = 'line'",
+    "plain": "lyrics_sync = 'plain'",
+    "translated": "target_lang IS NOT NULL",
+    "untranslated": "status IN ('has-lyrics', 'embedded') AND target_lang IS NULL",
+}
+
 
 @dataclass
 class ScanProgress:
@@ -205,8 +213,10 @@ class Library:
         return {k: row[k] for k in TRACK_FIELDS}
 
     def _where(self, status: str | None, folder_id: int | None, subfolder: str | None,
-               query: str | None = None) -> tuple[str, list[Any]]:
+               query: str | None = None, lyrics: str | None = None) -> tuple[str, list[Any]]:
         where, args = [], []
+        if lyrics:
+            where.append(LYRICS[lyrics])
         if status:
             where.append("status = ?")
             args.append(status)
@@ -232,11 +242,12 @@ class Library:
         query: str | None = None,
         folder_id: int | None = None,
         subfolder: str | None = None,
+        lyrics: str | None = None,
         sort: str = "artist",
         offset: int = 0,
         limit: int = 200,
     ) -> tuple[list[dict[str, Any]], int]:
-        clause, args = self._where(status, folder_id, subfolder, query)
+        clause, args = self._where(status, folder_id, subfolder, query, lyrics)
         with self._lock:
             total = self._db.execute(f"SELECT COUNT(*) FROM tracks {clause}", args).fetchone()[0]
             rows = self._db.execute(
