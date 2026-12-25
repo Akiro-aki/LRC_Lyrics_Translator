@@ -51,14 +51,13 @@ Nothing else needs installing.
 | System | File |
 | --- | --- |
 | Windows | `-setup.exe` or `.msi` |
-| macOS (Apple Silicon) | `.dmg` |
 | Linux | `.deb`, `.rpm` or `.AppImage` |
 
-The installers aren't code-signed yet, so your system warns you the first time:
+The installers aren't code-signed yet, so Windows warns you the first time:
+choose "More info", then "Run anyway".
 
-- **Windows:** choose "More info", then "Run anyway".
-- **macOS:** try to open the app once, then go to System Settings > Privacy &
-  Security and click "Open Anyway".
+There is no desktop app for macOS. On a Mac, use [Docker](#docker-for-navidrome-and-other-music-servers)
+or the [command line](#command-line).
 
 Then add your music folder:
 
