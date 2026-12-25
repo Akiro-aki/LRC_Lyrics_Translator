@@ -34,7 +34,7 @@ from audio2lrc.models import ResolvedLyrics, TrackMetadata, LyricLine
 from audio2lrc.providers.registry import DEFAULT_ORDER, build_providers, max_sync
 from audio2lrc.server import network, updates
 from audio2lrc.server.jobs import Job, JobManager
-from audio2lrc.server.library import STATUSES, Library, read_lyrics_file
+from audio2lrc.server.library import SORTS, STATUSES, Library, read_lyrics_file
 from audio2lrc.settings import Settings, SettingsError, save_config
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
@@ -267,12 +267,15 @@ def create_app(
 
     @app.get("/api/tracks")
     def tracks(status: str | None = None, q: str | None = None, folder_id: int | None = None,
-               subfolder: str | None = None, offset: int = 0, limit: int = 200) -> dict[str, Any]:
+               subfolder: str | None = None, sort: str = "artist",
+               offset: int = 0, limit: int = 200) -> dict[str, Any]:
         if status and status not in STATUSES:
             raise HTTPException(422, f"status must be one of {', '.join(STATUSES)}")
+        if sort not in SORTS:
+            raise HTTPException(422, f"sort must be one of {', '.join(SORTS)}")
         try:
             items, total = library.tracks(status=status, query=q, folder_id=folder_id,
-                                          subfolder=subfolder, offset=offset, limit=limit)
+                                          subfolder=subfolder, sort=sort, offset=offset, limit=limit)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         return {"items": items, "total": total, "counts": library.counts()}

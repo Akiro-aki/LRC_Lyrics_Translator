@@ -136,6 +136,22 @@ def test_batch_stays_inside_the_chosen_subfolder(client, library, music, monkeyp
     assert client.post("/api/batch", json={"status": "missing", "subfolder": "A"}).status_code == 422
 
 
+def test_sort_by_lyrics_and_translation(client, library, music):
+    song(music, "C/05 Plain.mp3", title="Plain", artist="Zed").with_suffix(".lrc").write_text("just words\n")
+    song(music, "C/06 Words.mp3", title="Words", artist="Zed").with_suffix(".lrc").write_text(
+        "[00:01.00]<00:01.00>two <00:02.00>words\n")
+    (music / "C" / "07 Broken.mp3").write_bytes(b"not audio")
+    library.add_folder(str(music))
+    library.scan()
+    titles = lambda sort: [t["title"] for t in client.get(  # noqa: E731
+        "/api/tracks", params={"sort": sort}).json()["items"]]
+    assert titles("lyrics-worst") == ["Missing", "Plain", "Embedded", "User", "Ours", "Words", None]
+    assert titles("lyrics-best") == ["Words", "User", "Ours", "Embedded", "Plain", "Missing", None]
+    assert titles("translated")[0] == "Ours"
+    assert titles("untranslated")[0] == "Words" and titles("untranslated")[-2:] == ["Ours", None]
+    assert client.get("/api/tracks", params={"sort": "path; DROP"}).status_code == 422
+
+
 def test_bad_folder_and_folder_removal(library, music, tmp_path):
     with pytest.raises(ValueError):
         library.add_folder(str(tmp_path / "nope"))

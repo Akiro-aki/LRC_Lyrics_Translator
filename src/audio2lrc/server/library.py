@@ -61,6 +61,18 @@ TRACK_FIELDS = (
 
 STATUSES = ("has-lyrics", "embedded", "missing", "error")
 
+# How good a song's lyrics are: none, plain text, synced in the audio file, line by line, word by word.
+_LEVEL = ("CASE WHEN status = 'embedded' THEN 2 WHEN status = 'missing' THEN 0 "
+          "ELSE CASE lyrics_sync WHEN 'word' THEN 4 WHEN 'line' THEN 3 WHEN 'plain' THEN 1 ELSE 0 END END")
+_BY_ARTIST = "artist COLLATE NOCASE, album COLLATE NOCASE, path"
+SORTS = {  # unreadable files come last, except in the plain artist order
+    "artist": _BY_ARTIST,
+    "lyrics-worst": f"status = 'error', {_LEVEL}, {_BY_ARTIST}",
+    "lyrics-best": f"status = 'error', {_LEVEL} DESC, {_BY_ARTIST}",
+    "translated": f"status = 'error', target_lang IS NULL, target_lang, {_BY_ARTIST}",
+    "untranslated": f"status = 'error', target_lang IS NOT NULL, {_LEVEL} DESC, {_BY_ARTIST}",
+}
+
 
 @dataclass
 class ScanProgress:
@@ -219,6 +231,7 @@ class Library:
         query: str | None = None,
         folder_id: int | None = None,
         subfolder: str | None = None,
+        sort: str = "artist",
         offset: int = 0,
         limit: int = 200,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -227,7 +240,7 @@ class Library:
             total = self._db.execute(f"SELECT COUNT(*) FROM tracks {clause}", args).fetchone()[0]
             rows = self._db.execute(
                 f"SELECT * FROM tracks {clause} "
-                "ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, path "
+                f"ORDER BY {SORTS[sort]} "
                 "LIMIT ? OFFSET ?",
                 [*args, max(1, min(limit, 1000)), max(0, offset)],
             ).fetchall()

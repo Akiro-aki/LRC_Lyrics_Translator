@@ -117,7 +117,7 @@
   </ul>
 
   <h2 class="group">Music folders</h2>
-  <ul class="list folders" role="list">
+  <ul class="list folders" class:tall={Object.values(open).some(Boolean)} role="list">
     {#each folders as folder (folder.id)}
       <li class="folder" class:on={view === 'library' && folderId === folder.id && !subfolder}>
         {@render twist(folder.id, '', folderName(folderPath(folder)))}
@@ -225,7 +225,7 @@
   .folder .item { flex: 1; width: auto; min-width: 0; }
   .folder .item { padding-left: 4px; }
   /* A long tree scrolls by itself, so the buttons below it stay in reach. */
-  .folders { flex: 0 1 auto; min-height: 96px; overflow: auto; }
+  .folders.tall { flex: 0 1 auto; min-height: 96px; overflow: auto; }
   .twist {
     appearance: none; border: 0; padding: 0; background: transparent; color: var(--ink-soft);
     width: 20px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Counts, type Folder, type Job, type Status, type Subfolder, type Track, type WriteOptions } from './lib/api'
+  import { api, type Counts, type Folder, type Job, type Sort, type Status, type Subfolder, type Track, type WriteOptions } from './lib/api'
   import JobBar from './lib/JobBar.svelte'
   import SettingsView from './lib/SettingsView.svelte'
   import Sidebar from './lib/Sidebar.svelte'
@@ -13,6 +13,7 @@
   let folderId = $state<number | null>(null)
   let subfolder = $state('')
   let trees = $state<Record<number, Subfolder[]>>({}) // subfolders of the opened music folders
+  let sort = $state<Sort>('artist')
   let query = $state('')
   let items = $state<Track[]>([])
   let total = $state(0)
@@ -33,7 +34,7 @@
   async function refresh(append = false) {
     loading = true
     try {
-      const res = await api.tracks({ status, q: query.trim(), folder_id: folderId, subfolder, offset: append ? items.length : 0, limit: PAGE })
+      const res = await api.tracks({ status, q: query.trim(), folder_id: folderId, subfolder, sort, offset: append ? items.length : 0, limit: PAGE })
       items = append ? [...items, ...res.items] : res.items
       total = res.total
       counts = res.counts
@@ -61,6 +62,7 @@
     void status
     void folderId
     void subfolder
+    void sort
     const typed = query
     clearTimeout(debounce)
     debounce = setTimeout(() => refresh(), typed ? 200 : 0)
@@ -130,7 +132,7 @@
       <div class="library">
         <div class="songs">
           <TrackList {items} {total} {status} {missingHere} {loading} busy={running}
-            hasFolders={folders.length > 0} bind:query bind:selectedId
+            hasFolders={folders.length > 0} bind:query bind:sort bind:selectedId
             onmore={() => refresh(true)} onbatch={batch} onaddfolder={() => sidebar?.add()} />
         </div>
         <div class="detail">
