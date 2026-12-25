@@ -260,15 +260,12 @@ _romanizers: dict[str, Any] = {}
 
 
 def _romanize(text: str) -> str | None:
-    """Best-effort Latin form of a CJK name (kana via pykakasi, hanzi via pinyin)."""
+    """Best-effort Latin form of a CJK name (kana via SudachiPy, hanzi via pinyin)."""
     try:
         if _KANA_RE.search(text):
-            if "ja" not in _romanizers:
-                import pykakasi
+            from audio2lrc.translate.japanese import romanize_japanese
 
-                _romanizers["ja"] = pykakasi.kakasi()
-            items = _romanizers["ja"].convert(text)
-            return "".join(i["hepburn"] or i["orig"] for i in items)
+            return romanize_japanese(text)
         if "zh" not in _romanizers:
             from pypinyin import lazy_pinyin
 

@@ -25,8 +25,8 @@ up.
   a key. For lyrics that read better, [add a Gemini key](docs/configuration.md#gemini);
   LibreTranslate and OpenAI-compatible APIs work too.
 - **Romanization** for Korean, Chinese (pinyin, without tone marks) and
-  Japanese (romaji). Romaji is approximate for now: word spacing and some
-  readings are wrong.
+  Japanese (romaji). Romaji can still pick the wrong reading for a word that has
+  several.
 - **Synced lyrics** from LRCLIB, Better Lyrics, NetEase, QQ Music and KuGou, or
   from the file's own tags. Some have word-by-word timing. No key is needed.
 - **The right song.** Each result is checked against your file's title, artist

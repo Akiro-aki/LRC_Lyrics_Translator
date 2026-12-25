@@ -12,7 +12,7 @@ menu in the terminal. Translators, keys and rate limits are in
 - **Python 3.10+** (3.11/3.12/3.13 also supported).
 - The following dependencies are installed automatically with the package:
   `mutagen` (tag/metadata reading), `requests` (HTTP), `langdetect` (language
-  detection), `pykakasi` / `pypinyin` (Japanese/Chinese romanization),
+  detection), `sudachipy` / `pypinyin` (Japanese/Chinese romanization),
   `prompt_toolkit` (the `audio2lrc-tui` interface).
 
 No Nerd Font or external toolkit is required — the app and its TUI use plain
@@ -237,10 +237,11 @@ between the original and the translation:
 [00:12.40]A night waiting for the last train
 ```
 
-Uses `pykakasi` (Japanese) and `pypinyin` (Chinese), which are installed with
+Uses `sudachipy` (Japanese) and `pypinyin` (Chinese), which are installed with
 the app and work offline. Korean needs no extra package. It follows the
-pronunciation, so `입니다` becomes `imnida`. Japanese is approximate: word
-spacing and some readings are wrong (`君` becomes `kun`, not `kimi`).
+pronunciation, so `입니다` becomes `imnida`. Japanese is
+mostly right, but words with several readings can be wrong, and special
+readings chosen by the singer (`運命` sung as `sadame`) are not known.
 
 ### `--out PATH`
 Custom output path. Default: `{audio-filename}.lrc` next to the source.
