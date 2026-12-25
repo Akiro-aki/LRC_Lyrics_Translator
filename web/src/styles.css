@@ -10,15 +10,16 @@
   --paper-sunk: #dce1d9;
   --ink: #1e2b2f;
   --ink-soft: #4e5d60;
-  --ink-faint: #7d8a8b;
+  --ink-faint: #576567;
   --rule: #c9d0c7;
   --cue: #b3346b;
+  --on-cue: #ffffff;
   --cue-soft: #f3dbe5;
   --signal: #2d6a88;
   --signal-soft: #d5e4ec;
-  --ok: #3c7a57;
+  --ok: #306a49;
   --embedded: #5a6e84;
-  --warn: #a8661b;
+  --warn: #87500f;
 
   --ui: 'Recursive Variable', system-ui, sans-serif;
   --lyric: 'Literata Variable', 'Noto Serif CJK JP', 'Noto Serif CJK SC', 'Source Han Serif', Georgia, serif;
@@ -43,9 +44,10 @@
     --paper-sunk: #121a1c;
     --ink: #dce4e0;
     --ink-soft: #a3b1ae;
-    --ink-faint: #6f7f7d;
+    --ink-faint: #93a29f;
     --rule: #2c3a3e;
     --cue: #e2689c;
+    --on-cue: #121a1c;
     --cue-soft: #3d2230;
     --signal: #6fb0d2;
     --signal-soft: #1f3743;
@@ -90,7 +92,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.primary {
   background: var(--cue);
   border-color: var(--cue);
-  color: #fff;
+  color: var(--on-cue);
 }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.08); border-color: var(--cue); }
 .btn.quiet { background: transparent; border-color: transparent; color: var(--ink-soft); }

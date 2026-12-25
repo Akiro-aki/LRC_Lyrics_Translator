@@ -228,7 +228,7 @@
   .folders.tall { flex: 0 1 auto; min-height: 96px; overflow: auto; }
   .twist {
     appearance: none; border: 0; padding: 0; background: transparent; color: var(--ink-soft);
-    width: 20px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px;
+    width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: 4px;
   }
   button.twist { cursor: pointer; }
   button.twist:hover { color: var(--ink); background: var(--paper); }
