@@ -311,6 +311,22 @@ def test_batch_skips_user_files_and_reports(client, music, monkeypatch):
     assert "03 User.mp3" not in calls
 
 
+def test_batch_takes_only_the_selected_songs(client, library, music, monkeypatch):
+    seen = []
+    monkeypatch.setattr("audio2lrc.server.app.process_file", lambda path, options: seen.append(
+        os.path.basename(path)) or ProcessResult(ok=False, input=path, error="none"))
+    library.add_folder(str(music))
+    library.scan()
+    ids = {os.path.basename(t["path"]): t["id"] for t in library.tracks()[0]}
+    user = ids.pop("03 User.mp3")
+    first, ours = ids["01 Missing.mp3"], next(t["id"] for t in library.tracks()[0] if t["lyrics_owner"] == "ours")
+    job = wait_job(client, client.post("/api/batch", json={"ids": [first, ours, user]}).json()["id"])
+    assert (job["total"], job["skipped"], len(seen)) == (3, 1, 2) and "03 User.mp3" not in seen
+    seen.clear()
+    wait_job(client, client.post("/api/batch", json={"ids": [user], "options": {"overwrite": True}}).json()["id"])
+    assert seen == ["03 User.mp3"]
+
+
 def test_settings_round_trip(client, tmp_path):
     s = client.get("/api/settings").json()
     assert s["lyrics_provider"] == "lrclib"
