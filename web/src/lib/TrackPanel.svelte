@@ -19,7 +19,10 @@
   let pasted = $state('')
   let options = $state<WriteOptions>({ target_lang: null, romanize: false, format: 'lrc', word_timing: null, overwrite: false })
 
+  let visit = 0 // goes up on every load, so replies meant for an earlier song are ignored
+
   async function load(id: number) {
+    const mine = ++visit
     detail = null
     loadError = null
     mode = 'current'
@@ -27,11 +30,15 @@
     lookupError = null
     saveError = null
     saved = false
+    searching = false
+    saving = false
     try {
-      detail = await api.track(id)
-      options.target_lang = detail.target_lang
+      const found = await api.track(id)
+      if (mine !== visit) return
+      detail = found
+      options.target_lang = found.target_lang
     } catch (e) {
-      loadError = (e as Error).message
+      if (mine === visit) loadError = (e as Error).message
     }
   }
 
@@ -43,36 +50,40 @@
 
   async function findVersions() {
     if (!detail) return
+    const mine = visit
     mode = 'versions'
     searching = true
     lookupError = null
     alternatives = []
     try {
       const res = await api.lookup(detail.id)
+      if (mine !== visit) return
       alternatives = res.alternatives
       chosen = 0
       if (!res.alternatives.length) lookupError = res.error ?? 'No source has lyrics for this song.'
     } catch (e) {
-      lookupError = (e as Error).message
+      if (mine === visit) lookupError = (e as Error).message
     } finally {
-      searching = false
+      if (mine === visit) searching = false
     }
   }
 
   async function save(kind: 'version' | 'paste') {
     if (!detail) return
+    const mine = visit
     saving = true
     saveError = null
     try {
       const track =
         kind === 'version' ? await api.apply(detail.id, chosen, options) : await api.manual(detail.id, pasted, options)
       onchange(track)
+      if (mine !== visit) return
       await load(track.id)
-      saved = true
+      saved = detail?.id === track.id
     } catch (e) {
-      saveError = (e as Error).message
+      if (mine === visit) saveError = (e as Error).message
     } finally {
-      saving = false
+      if (mine === visit) saving = false
     }
   }
 
