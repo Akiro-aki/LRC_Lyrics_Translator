@@ -8,7 +8,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["Dockerfile", ".dockerignore", "pyproject.toml", "src/**", ".github/workflows/docker.yml"]
+    paths: ["Dockerfile", ".dockerignore", "pyproject.toml", "src/**", "web/**", ".github/workflows/docker.yml"]
   workflow_dispatch:
 
 permissions:

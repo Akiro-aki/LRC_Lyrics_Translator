@@ -8,8 +8,10 @@ callback and the outcome is returned as a :class:`ProcessResult`.
 from __future__ import annotations
 
 import os
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import Callable, Iterable, Literal
+from typing import Callable, Iterable, Iterator, Literal
 
 from mutagen import MutagenError
 
@@ -78,6 +80,7 @@ class ProcessOptions:
     write: bool = True  # False: build the .lrc text but do not write it
     word_timing: bool | None = None  # Enhanced LRC word tags; None: settings
     output_format: OutputFormat = "lrc"  # "ttml": layered translation/romanization
+    keep: bool = False  # mark the file as chosen by a person: the watcher won't redo it
 
     def validate(self) -> None:
         if self.translate and not self.target_lang:
@@ -197,6 +200,24 @@ def iter_audio_files(root: str, recursive: bool = False) -> list[str]:
             if os.path.isfile(full) and is_audio_file(name):
                 files.append(full)
     return files
+
+
+_busy_songs: set[str] = set()
+_song_free = threading.Condition()
+
+
+@contextmanager
+def song_lock(audio: str) -> Iterator[None]:
+    """Hold one song, so the watcher and the web interface never write it at the same time."""
+    with _song_free:
+        _song_free.wait_for(lambda: audio not in _busy_songs)
+        _busy_songs.add(audio)
+    try:
+        yield
+    finally:
+        with _song_free:
+            _busy_songs.discard(audio)
+            _song_free.notify_all()
 
 
 def remove_stale_own_files(audio: str, keep: str | None) -> list[str]:
@@ -537,7 +558,8 @@ def _finish(
             source_lang=translated_from if translated_from != "unknown" else options.source_lang,
             target_lang=target_lang,
             header=own_header(source=resolved.source, target_lang=target_lang,
-                              romanized=options.romanize, credit=resolved.attribution),
+                              romanized=options.romanize, credit=resolved.attribution,
+                              keep=options.keep),
         )
     else:
         result.lines = stack_layers(resolved.lines, layers)
@@ -552,6 +574,7 @@ def _finish(
             note=layers.note,
             attribution=resolved.attribution,
             word_timing=options.effective_word_timing,
+            keep=options.keep,
         )
     result.format = fmt
 

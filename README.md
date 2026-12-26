@@ -113,6 +113,10 @@ next scan. Jellyfin and other players that read `.lrc` files work the same way.
 With `TRANSLATION_FORMAT=ttml`, Navidrome gets the translation and romanization
 as separate layers instead of extra lines.
 
+To browse your songs and pick lyrics in a browser, add
+`-p 8765:8765 -e WEB_PASSWORD='choose a long password'` and open port 8765. Keep
+it on your home network: see [Web interface](docs/docker.md#web-interface).
+
 [`docker-compose.yml`](docker-compose.yml) runs it next to Navidrome.
 [docs/docker.md](docs/docker.md) has all the settings and explains when songs
 are retried or redone.

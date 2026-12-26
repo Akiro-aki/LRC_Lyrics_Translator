@@ -186,10 +186,13 @@ def own_header(
     target_lang: str | None,
     romanized: bool,
     credit: str | None = None,
+    keep: bool = False,
 ) -> str:
     """The comment that marks a .ttml file as written by audio2lrc."""
     parts = [f"source={source or 'unknown'}", f"target-lang={target_lang or '-'}",
              f"romanized={'true' if romanized else 'false'}"]
+    if keep:
+        parts.append("keep=true")
     if credit:
         parts.append(f"credit={credit}")
     # "--" is not allowed inside an XML comment.
@@ -304,7 +307,8 @@ def read_own_header(path: str) -> dict[str, str] | None:
     """Settings an audio2lrc-written .lrc or .ttml was made with; None if not ours.
 
     Keys: ``source``, ``target-lang`` (``-`` when not translated) and
-    ``romanized`` (``true``/``false``).
+    ``romanized`` (``true``/``false``), plus ``keep`` (``true``) when someone
+    chose the file in the app, so the watcher must not redo it.
     """
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
@@ -332,4 +336,5 @@ def read_own_header(path: str) -> dict[str, str] | None:
         "source": found["source"],
         "target-lang": found.get("target-lang", "-"),
         "romanized": "true" if found.get("romanized") == "true" else "false",
+        **({"keep": "true"} if found.get("keep") == "true" else {}),
     }

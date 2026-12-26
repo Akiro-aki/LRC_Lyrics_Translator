@@ -14,7 +14,9 @@ after ``--retry-days``.
 
 Files audio2lrc wrote itself (recognised by their header) are redone when
 the translation settings change; anyone else's lyrics files are never
-touched unless ``--overwrite`` is given.  Pointing the command at a single
+touched unless ``--overwrite`` is given.  Files someone saved in the app or
+the web interface are left alone too.  With WEB_PASSWORD set, that web
+interface runs beside the watcher.  Pointing the command at a single
 song instead of a directory processes just that song, right away.
 """
 
@@ -43,6 +45,7 @@ from audio2lrc.core import (
     normalize_lang,
     process_file,
     remove_stale_own_files,
+    song_lock,
 )
 from audio2lrc.lrc.ttml import read_own_header
 from audio2lrc.settings import APP_NAME, Settings, SettingsError, load_dotenv
@@ -197,6 +200,7 @@ class Watcher:
 
     def _inspect(self, audio: str) -> tuple[str, str | None]:
         """What to do with a song: process, user (their own lyrics file),
+        kept (our file, but chosen by a person in the app),
         current (our file is up to date) or embedded (synced lyrics in tags)."""
         current = False
         for ext in LYRIC_SIDECARS:
@@ -208,6 +212,8 @@ class Watcher:
                 if not self.options.overwrite:
                     return "user", "has a lyrics file not written by audio2lrc"
                 continue
+            if header.get("keep") == "true":
+                return "kept", "was saved in the app"
             if ext == self.target_ext and self._header_matches(header):
                 current = True
         if current:
@@ -278,7 +284,7 @@ class Watcher:
         action, reason = self._inspect(audio)
         if action != "process":
             stats.skipped += 1
-            # User files are checked on every scan (cheap); the rest is
+            # User and kept files are checked on every scan (cheap); the rest is
             # remembered until the song or the settings change.
             if action == "current":
                 self.state.record(audio, signature, "written", reason, self.profile, now)
@@ -304,8 +310,6 @@ class Watcher:
         if self.state.dirty >= 25:
             self.state.save()
         self._beat()
-        if self.options.delay:
-            self.stop.wait(self.options.delay)
 
     # -- a single song, on request ---------------------------------------------
 
@@ -352,7 +356,11 @@ class Watcher:
             if self.stop.is_set():
                 break
             stats.seen += 1
-            self._handle(audio, stats)
+            looked_up = stats.written + stats.no_lyrics + stats.translation_failed
+            with song_lock(audio):
+                self._handle(audio, stats)
+            if self.options.delay and looked_up != stats.written + stats.no_lyrics + stats.translation_failed:
+                self.stop.wait(self.options.delay)
         if not self.stop.is_set():
             self.state.forget_missing(set(files))
         self.state.save()
@@ -494,10 +502,29 @@ def main(argv: list[str] | None = None) -> int:
         _log("stopping after the current song")
         watcher.stop.set()
 
+    stop_web = None
+    password = os.environ.get("WEB_PASSWORD", "")
+    if password and watch.interval and os.path.isdir(watch.root):
+        try:
+            from audio2lrc.server import web
+
+            port, stop_web = web.start(watch.root, settings, password=password,
+                                       db=os.path.join(os.path.dirname(watch.state_path or ""), "library.db"))
+        except ImportError as exc:
+            _log(f"error: the web interface needs extra packages ({exc.name}); "
+                 "install them with: pip install 'audio2lrc[server]'")
+            return 2
+        except (OSError, ValueError) as exc:
+            _log(f"error: cannot start the web interface: {exc}")
+            return 2
+        _log(f"web interface on port {port}")
+
     previous = {sig: signal.signal(sig, on_signal) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         return watcher.run()
     finally:
+        if stop_web:
+            stop_web()
         for sig, handler in previous.items():
             signal.signal(sig, handler)
 

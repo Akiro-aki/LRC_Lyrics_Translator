@@ -48,6 +48,7 @@ def render_lrc(
     note: str | None = None,
     attribution: str | None = None,
     word_timing: bool = False,
+    keep: bool = False,
 ) -> str:
     """Render a complete .lrc document.
 
@@ -69,6 +70,8 @@ def render_lrc(
 
     if source:
         out.append(f"#X-SOURCE: {source}")
+    if keep:
+        out.append("#X-KEEP: true")
     if unsynced:
         out.append("#X-UNSYNCED: true")
     if translated_from:
