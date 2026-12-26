@@ -37,4 +37,5 @@ BSD. A few parts are under the Mozilla Public License 2.0, whose source is on
 
 The installers carry the license texts of the Python packages, Python itself,
 the Rust crates, the fonts and Svelte in `THIRD-PARTY-LICENSES.txt`. In the Docker image, each package's license is in
-its folder under `/usr/local/lib/python3.12/site-packages`.
+its folder under `/usr/local/lib/python3.12/site-packages`, and those of the web
+interface are in `/usr/share/licenses/audio2lrc/web`.

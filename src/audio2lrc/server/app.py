@@ -1,15 +1,24 @@
-"""The desktop app's local API (FastAPI).
+"""The local API behind the desktop app and Docker's web interface (FastAPI).
 
-It only serves this computer: requests must name 127.0.0.1/localhost as the
+For the desktop app it only serves this computer: requests must name 127.0.0.1/localhost as the
 host (which defeats DNS-rebinding pages), and every /api call except
 /api/health needs the per-launch token.  The token is handed to the web UI
 inside index.html; other websites can't read that page, so they can't learn
 it.
+
+With a ``password`` (Docker) it answers any host, but every page and call except
+/api/health needs that password (HTTP Basic), and /api calls still need the
+token, so another website can't act for a signed-in browser.
 """
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import binascii
 import os
+import secrets
+import sys
 import threading
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -26,6 +35,7 @@ from audio2lrc.core import (
     lookup_file,
     process_file,
     remove_stale_own_files,
+    song_lock,
     write_lyrics,
 )
 from audio2lrc.lrc.parser import looks_synced, parse_lrc
@@ -91,6 +101,18 @@ def _host_name(host: str) -> str:
     return host.rsplit(":", 1)[0] if ":" in host else host
 
 
+def _password_ok(header: str, password: str) -> bool:
+    """Check an ``Authorization: Basic`` header; any user name will do."""
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "basic":
+        return False
+    try:
+        given = base64.b64decode(value, validate=True).partition(b":")[2]
+    except (binascii.Error, ValueError):
+        return False
+    return secrets.compare_digest(given, password.encode())
+
+
 def create_app(
     library: Library,
     *,
@@ -98,12 +120,24 @@ def create_app(
     config_path: str | None = None,
     settings: Settings | None = None,
     static_dir: str | None = STATIC_DIR,
+    password: str | None = None,
+    music_dir: str | None = None,  # Docker: the one folder, set outside the app like the settings
+    rescan_seconds: float = 60.0,
 ) -> FastAPI:
     jobs = JobManager()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        stop = threading.Event()
+        if music_dir:
+            folder = library.add_folder(music_dir)
+            for old in library.folders():
+                if old["id"] != folder["id"]:
+                    library.remove_folder(old["id"])
+            first = start_scan(folder["id"])
+            threading.Thread(target=keep_fresh, args=(folder["id"], first, stop), daemon=True).start()
         yield
+        stop.set()
         jobs.shutdown()
 
     app = FastAPI(title="audio2lrc", version=__version__, docs_url=None, redoc_url=None,
@@ -118,14 +152,36 @@ def create_app(
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        host = _host_name(request.headers.get("host", ""))
-        if host not in LOCAL_HOSTS:
-            return JSONResponse({"detail": "forbidden host"}, status_code=403)
         path = request.url.path
+        if password:
+            sent = request.headers.get("authorization", "")
+            if path != "/api/health" and not _password_ok(sent, password):
+                if sent:
+                    await asyncio.sleep(1)  # slows down guessing
+                return JSONResponse({"detail": "wrong password"}, status_code=401, headers={
+                    "WWW-Authenticate": 'Basic realm="audio2lrc", charset="UTF-8"'})
+        elif _host_name(request.headers.get("host", "")) not in LOCAL_HOSTS:
+            return JSONResponse({"detail": "forbidden host"}, status_code=403)
         if path.startswith("/api/") and path != "/api/health":
             if request.headers.get(TOKEN_HEADER) != token:
                 return JSONResponse({"detail": "missing or wrong token"}, status_code=401)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+    def not_managed() -> None:
+        if music_dir:
+            raise HTTPException(403, "this is set in the container's configuration")
+
+    def keep_fresh(folder_id: int, first: Job, stop: threading.Event) -> None:
+        """Pick up songs and lyrics files that appear while the server runs."""
+        while not stop.wait(rescan_seconds):
+            if first.finished is None:
+                continue
+            try:
+                library.scan(folder_id, stop=stop)
+            except Exception as exc:  # a share that drops out must not end the updates
+                sys.stderr.write(f"[audio2lrc] warning: could not update the song list: {exc}\n")
 
     def settings_now() -> Settings:
         return state["settings"]
@@ -138,10 +194,18 @@ def create_app(
             romanize=w.romanize,
             word_timing=w.word_timing,
             output_format=w.format if (w.target_lang or w.romanize) else "lrc",
+            keep=True,
         )
 
     def get_track(track_id: int) -> dict[str, Any]:
         track = library.track(track_id)
+        if not track:
+            raise HTTPException(404, "no such song")
+        return track
+
+    def current_track(track_id: int) -> dict[str, Any]:
+        """The song as it is on disk now: the watcher or its owner may have added lyrics."""
+        track = library.refresh_track(track_id)
         if not track:
             raise HTTPException(404, "no such song")
         return track
@@ -161,7 +225,7 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        return {"ok": True, "version": __version__}
+        return {"ok": True, "version": __version__, "managed": bool(music_dir)}
 
     @app.get("/api/update")
     def update() -> dict[str, Any]:
@@ -169,10 +233,12 @@ def create_app(
 
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
+        not_managed()  # they include API keys
         return settings_now().model_dump()
 
     @app.put("/api/settings")
     def put_settings(body: dict[str, Any]) -> dict[str, Any]:
+        not_managed()
         merged = {**settings_now().model_dump(), **body}
         try:
             new = Settings(**merged)
@@ -226,6 +292,7 @@ def create_app(
 
     @app.post("/api/folders")
     def add_folder(body: FolderIn) -> dict[str, Any]:
+        not_managed()
         try:
             url = network.parse_address(body.path)
             folder = library.add_folder(network.connect(url) if url else body.path, url)
@@ -240,6 +307,7 @@ def create_app(
 
     @app.delete("/api/folders/{folder_id}")
     def remove_folder(folder_id: int) -> dict[str, bool]:
+        not_managed()
         if not library.remove_folder(folder_id):
             raise HTTPException(404, "no such folder")
         return {"ok": True}
@@ -321,16 +389,17 @@ def create_app(
 
     @app.post("/api/tracks/{track_id}/apply")
     def apply(track_id: int, body: ApplyIn) -> dict[str, Any]:
-        track = get_track(track_id)
-        check_writable(track, body.options)
         with lookups_lock:
             found = state["lookups"].get(track_id)
         if not found or body.index >= len(found[1]):
             raise HTTPException(409, "look the song up first")
         meta, choices = found
         chosen = replace(choices[body.index], alternatives=[])
-        result = write_lyrics(track["path"], meta, chosen, options_for(body.options))
-        return after_write(track_id, track["path"], result)
+        with song_lock(get_track(track_id)["path"]):
+            track = current_track(track_id)
+            check_writable(track, body.options)
+            result = write_lyrics(track["path"], meta, chosen, options_for(body.options))
+            return after_write(track_id, track["path"], result)
 
     @app.post("/api/tracks/{track_id}/manual")
     def manual(track_id: int, body: ManualIn) -> dict[str, Any]:
@@ -351,8 +420,10 @@ def create_app(
         meta = TrackMetadata(title=track["title"], artist=track["artist"], album=track["album"],
                              duration=track["duration"])
         resolved = ResolvedLyrics(source="manual", lines=lines, unsynced=not synced)
-        result = write_lyrics(track["path"], meta, resolved, options_for(body.options))
-        return after_write(track_id, track["path"], result)
+        with song_lock(track["path"]):
+            check_writable(current_track(track_id), body.options)
+            result = write_lyrics(track["path"], meta, resolved, options_for(body.options))
+            return after_write(track_id, track["path"], result)
 
     @app.post("/api/batch")
     def batch(body: BatchIn) -> dict[str, Any]:
@@ -377,17 +448,22 @@ def create_app(
                 if not track:
                     continue
                 job.current = track["path"]
-                if track.get("lyrics_owner") == "user" and not body.options.overwrite:
-                    job.skipped += 1
-                    continue
-                result = process_file(track["path"], options)
-                if result.ok:
-                    job.ok += 1
-                    remove_stale_own_files(track["path"], result.out_path)
-                else:
-                    job.failed += 1
-                    job.note((result.error or "failed").splitlines()[0])
-                library.refresh_track(track_id)
+                with song_lock(track["path"]):
+                    # Lyrics may have appeared since the last scan or while the job waited.
+                    track = library.refresh_track(track_id)
+                    if not track or (body.ids is None and body.status and track["status"] != body.status):
+                        continue
+                    if track.get("lyrics_owner") == "user" and not body.options.overwrite:
+                        job.skipped += 1
+                        continue
+                    result = process_file(track["path"], options)
+                    if result.ok:
+                        job.ok += 1
+                        remove_stale_own_files(track["path"], result.out_path)
+                    else:
+                        job.failed += 1
+                        job.note((result.error or "failed").splitlines()[0])
+                    library.refresh_track(track_id)
 
         return jobs.submit("batch", work).to_dict()
 

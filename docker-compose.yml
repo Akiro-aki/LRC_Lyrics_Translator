@@ -27,7 +27,10 @@ services:
       # TRANSLATION_FORMAT: ttml    # translation as its own layer (Navidrome 0.63+)
       # TRANSLATION_RETRY_HOURS: "1"  # retry a failed translation after this long
       # LRC_WORD_TIMING: "true"     # Enhanced LRC word timing (Navidrome 0.63+ reads it)
+      # WEB_PASSWORD: ""            # turns on the web interface (8 characters or more; see docs/docker.md)
       # BETTERLYRICS_API_KEY: ""    # lets Better Lyrics look up any song
+    # ports:
+    #   - "8765:8765"                  # the web interface, with WEB_PASSWORD set
     volumes:
       - /path/to/music:/music          # read-write: .lrc files are written here
       - ./audio2lrc-config:/config     # cache, state, optional config.toml

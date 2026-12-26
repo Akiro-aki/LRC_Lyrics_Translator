@@ -57,6 +57,10 @@
     subfolder = again ? '' : path
   }
 
+  // In Docker the music folder and the settings come from the container's configuration.
+  let managed = $state(true)
+  api.health().then((h) => (managed = h.managed)).catch(() => (managed = false))
+
   let newPath = $state('')
   let connecting = $state(false)
   let newVersion = $state<string | null>(null)
@@ -126,8 +130,10 @@
           <span class="name">{folderName(folderPath(folder))}</span>
           <span class="count mono">{folder.tracks}</span>
         </button>
-        <button class="remove" title="Stop watching {folderPath(folder)}" aria-label="Remove {folderPath(folder)}"
-          onclick={() => onremovefolder(folder.id)}>×</button>
+        {#if !managed}
+          <button class="remove" title="Stop watching {folderPath(folder)}" aria-label="Remove {folderPath(folder)}"
+            onclick={() => onremovefolder(folder.id)}>×</button>
+        {/if}
       </li>
       {#each shown(folder.id) as sub (sub.path)}
         {@const names = sub.path.split('/')}
@@ -158,7 +164,7 @@
     </form>
   {:else}
     <div class="row">
-      <button class="btn quiet small" onclick={add}>Add folder</button>
+      {#if !managed}<button class="btn quiet small" onclick={add}>Add folder</button>{/if}
       {#if inDesktopApp}<button class="btn quiet small" onclick={() => { addError = null; typing = true }}>Add network folder</button>{/if}
       {#if folders.length}<button class="btn quiet small" onclick={onrescan}>Rescan</button>{/if}
     </div>
@@ -171,10 +177,12 @@
         <span class="name">Update available: {newVersion}</span>
       </button>
     {/if}
-    <button class="item" class:on={view === 'settings'} aria-current={view === 'settings' ? 'page' : undefined}
-      onclick={() => (view = 'settings')}>
-      <span class="name">Settings</span>
-    </button>
+    {#if !managed}
+      <button class="item" class:on={view === 'settings'} aria-current={view === 'settings' ? 'page' : undefined}
+        onclick={() => (view = 'settings')}>
+        <span class="name">Settings</span>
+      </button>
+    {/if}
   </div>
 </nav>
 

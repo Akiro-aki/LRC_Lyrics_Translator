@@ -11,3 +11,7 @@ dist
 build
 *.egg-info
 uv.lock
+desktop
+graphify-out
+**/node_modules
+src/audio2lrc/server/static
