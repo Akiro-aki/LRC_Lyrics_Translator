@@ -71,6 +71,11 @@ Then add your music folder:
 **Browse by folder:** click the arrow next to a music folder to see the folders
 inside it. Choosing one limits the list, the search and **Find lyrics** to it.
 
+**Select several songs:** tick them, or use Ctrl+click and Shift+click (Cmd+click
+on a Mac). **Find lyrics** then handles only the selected songs, including ones
+that already have lyrics. Your own lyrics files are kept unless you choose to
+replace them.
+
 **Show** lists only songs whose lyrics are word by word, line by line or plain text,
 or only those translated or not translated yet. **Sort by** lists songs by artist, by their lyrics (none, plain text, synced), or
 by whether audio2lrc has translated them. The arrows next to it reverse the order.

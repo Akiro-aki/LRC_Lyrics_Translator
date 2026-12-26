@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity'
   import { basename, sourceName, statusLabel, syncLabel, type LyricsKind, type Sort, type Status, type Track, type WriteOptions } from './api'
   import StatusMark from './StatusMark.svelte'
   import WriteOptionsForm from './WriteOptionsForm.svelte'
@@ -33,7 +34,7 @@
     hasFolders: boolean
     onmore: () => void
     onpick: () => void
-    onbatch: (options: WriteOptions) => void
+    onbatch: (options: WriteOptions, ids?: number[]) => void
     onaddfolder: () => void
   } = $props()
 
@@ -45,6 +46,49 @@
 
   let batchOpen = $state(false)
   let batchOptions = $state<WriteOptions>({ target_lang: null, romanize: false, format: 'lrc', word_timing: null, overwrite: false })
+
+  // Ticked songs. Only the ones listed right now count, so no hidden song is ever changed.
+  const ticked = new SvelteSet<number>()
+  const picked = $derived(items.filter((t) => ticked.has(t.id)))
+  const picking = $derived(picked.length > 0)
+  const ownFiles = $derived(picked.some((t) => t.lyrics_owner === 'user'))
+  let lastTicked: number | null = null
+
+  // "Start" must not switch between the ticked songs and every missing song while the form is open.
+  $effect(() => {
+    void picking
+    batchOpen = false
+  })
+
+  function tick(t: Track, range: boolean) {
+    const to = items.indexOf(t)
+    const from = range ? items.findIndex((x) => x.id === lastTicked) : -1
+    const on = !ticked.has(t.id)
+    for (const x of from < 0 ? [t] : items.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+      if (on) ticked.add(x.id)
+      else ticked.delete(x.id)
+    }
+    lastTicked = t.id
+  }
+
+  function tickAll() {
+    if (picked.length === items.length) ticked.clear()
+    else for (const t of items) ticked.add(t.id)
+  }
+
+  function open(t: Track, e: MouseEvent) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return tick(t, e.shiftKey)
+    selectedId = t.id
+    onpick()
+  }
+
+  function start() {
+    const options = { ...batchOptions, overwrite: ownFiles && batchOptions.overwrite }
+    onbatch(options, picking ? picked.map((t) => t.id) : undefined)
+    batchOpen = false
+    batchOptions.overwrite = false
+    ticked.clear()
+  }
 
   function detail(t: Track): string {
     if (t.status === 'error') return 'Unreadable file'
@@ -74,20 +118,28 @@
   <div class="top">
     <input class="field search" type="search" bind:value={query} placeholder="Search songs"
       aria-label="Search songs" />
-    {#if missingHere > 0 && !lyrics && (status === null || status === 'missing')}
+    {#if picking}
+      <button class="btn primary" onclick={() => (batchOpen = !batchOpen)} disabled={busy} aria-expanded={batchOpen}>
+        Find lyrics for {picked.length} selected
+      </button>
+    {:else if missingHere > 0 && !lyrics && (status === null || status === 'missing')}
       <button class="btn primary" onclick={() => (batchOpen = !batchOpen)} disabled={busy} aria-expanded={batchOpen}>
         Find lyrics for {missingHere} {missingHere === 1 ? 'song' : 'songs'}
       </button>
     {/if}
   </div>
-  {#if batchOpen && !lyrics}
+  {#if batchOpen && (picking || !lyrics)}
     <div class="batch">
-      <p class="explain">Saves the best lyrics found for each of the {missingHere} songs without lyrics. Songs no
-        source knows stay as they are, and you can retry them later.</p>
-      <WriteOptionsForm bind:options={batchOptions} />
+      {#if picking}
+        <p class="explain">Saves the best lyrics found for {picked.length === 1 ? 'the selected song' : `each of the ${picked.length} selected songs`},
+          replacing any audio2lrc saved before. Songs no source knows stay as they are.</p>
+      {:else}
+        <p class="explain">Saves the best lyrics found for each of the {missingHere} songs without lyrics. Songs no
+          source knows stay as they are, and you can retry them later.</p>
+      {/if}
+      <WriteOptionsForm bind:options={batchOptions} showOverwrite={ownFiles} />
       <div class="batch-actions">
-        <button class="btn primary" disabled={busy}
-          onclick={() => { batchOpen = false; onbatch({ ...batchOptions }) }}>Start</button>
+        <button class="btn primary" disabled={busy} onclick={start}>Start</button>
         <button class="btn quiet" onclick={() => (batchOpen = false)}>Cancel</button>
       </div>
     </div>
@@ -101,7 +153,11 @@
     </div>
   {:else}
     <div class="bar">
-      <p class="total">{total} {total === 1 ? 'song' : 'songs'}</p>
+      {#if items.length}
+        <input class="tick" type="checkbox" checked={picked.length === items.length} indeterminate={picking && picked.length < items.length}
+          onclick={tickAll} aria-label="Select all listed songs" title="Select all listed songs" />
+      {/if}
+      <p class="total" role="status">{picking ? `${picked.length} of ${total} selected` : `${total} ${total === 1 ? 'song' : 'songs'}`}</p>
       <label class="sort">
         Show
         <select class="field" bind:value={lyrics}>
@@ -138,7 +194,9 @@
       <ul class="rows" role="list" aria-label="Songs">
         {#each items as t (t.id)}
           <li>
-            <button id="track-{t.id}" class="row" class:on={selectedId === t.id} onclick={() => { selectedId = t.id; onpick() }}
+            <input class="tick" type="checkbox" checked={ticked.has(t.id)} onclick={(e) => tick(t, e.shiftKey)}
+              onkeydown={keynav} tabindex={t.id === tabStop ? 0 : -1} aria-label="Select {t.title ?? basename(t.path)}" />
+            <button id="track-{t.id}" class="row" class:on={selectedId === t.id} onclick={(e) => open(t, e)}
               onkeydown={keynav} aria-current={selectedId === t.id ? 'true' : undefined} tabindex={t.id === tabStop ? 0 : -1}>
               <StatusMark status={t.status} />
               <span class="main">
@@ -177,7 +235,7 @@
   }
   .batch-actions { display: flex; gap: 6px; }
   .explain { margin: 0; font-size: var(--t-sm); color: var(--ink-soft); }
-  .bar { display: flex; align-items: center; gap: 12px; margin: 0 16px 6px 20px; font-size: var(--t-sm); color: var(--ink-soft); }
+  .bar { display: flex; align-items: center; gap: 12px; margin: 0 16px 6px; font-size: var(--t-sm); color: var(--ink-soft); }
   .total { margin: 0; flex: none; }
   .sort { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; white-space: nowrap; }
   .reverse {
@@ -188,9 +246,13 @@
   .reverse path { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
   .sort .field { padding: 3px 6px; font-size: var(--t-sm); min-width: 0; text-overflow: ellipsis; }
   .rows { list-style: none; margin: 0; padding: 0 8px 12px; overflow: auto; flex: 1; outline: none; }
+  .rows li { display: flex; align-items: center; }
+  .tick { flex: none; width: 16px; height: 16px; margin: 4px; accent-color: var(--cue); cursor: pointer; }
+  .rows .tick { margin: 4px 0 4px 12px; }
   .row {
     appearance: none;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     display: grid;
     grid-template-columns: 9px minmax(0, 1fr) auto;
     align-items: center;

@@ -111,8 +111,8 @@
     refresh()
   }
 
-  async function batch(options: WriteOptions) {
-    follow(await api.batch({ status: 'missing', folder_id: folderId, subfolder, options }))
+  async function batch(options: WriteOptions, ids?: number[]) {
+    follow(await api.batch(ids ? { ids, options } : { status: 'missing', folder_id: folderId, subfolder, options }))
   }
 
   function changed(t: Track) {
